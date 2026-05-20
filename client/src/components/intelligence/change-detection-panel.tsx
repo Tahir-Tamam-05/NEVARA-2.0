@@ -53,36 +53,38 @@ const CLASSIFICATION_CONFIG: Record<string, { label: string; color: string; bg: 
 };
 
 function parseChangesToMetrics(data: any): ChangeMetric[] {
-  if (!data || !data.baselineVsCurrent) return [];
-  return Object.entries(data.baselineVsCurrent).map(([key, val]: [string, any]) => {
-    const delta = (val.current ?? 0) - (val.baseline ?? 0);
-    const deltaPercent = val.baseline !== 0 ? (delta / Math.abs(val.baseline)) * 100 : 0;
+  if (!data) return [];
+
+  try {
+    // Handle both old and new response formats
+    const details = data.details || data.baselineVsCurrent || {};
+    if (!details || !details.baseline || !details.current) return [];
+
+    const delta = details.delta ?? 0;
+    const deltaPercent = details.deltaPct ?? 0;
+
     let classification: ChangeMetric['classification'] = 'STABLE';
-    if (deltaPercent > 15) classification = 'SIGNIFICANT_IMPROVEMENT';
-    else if (deltaPercent > 5) classification = 'MODERATE_IMPROVEMENT';
-    else if (deltaPercent < -15) classification = 'SIGNIFICANT_DECLINE';
-    else if (deltaPercent < -5) classification = 'MODERATE_DECLINE';
+    if (data.classification === 'significant_improvement') classification = 'SIGNIFICANT_IMPROVEMENT';
+    else if (data.classification === 'moderate_improvement') classification = 'MODERATE_IMPROVEMENT';
+    else if (data.classification === 'significant_decline') classification = 'SIGNIFICANT_DECLINE';
+    else if (data.classification === 'moderate_decline') classification = 'MODERATE_DECLINE';
 
-    const INDICATOR_LABELS: Record<string, string> = {
-      ndvi: 'NDVI — Vegetation Vigor',
-      evi: 'EVI — Enhanced Vegetation',
-      savi: 'SAVI — Soil-Adjusted Veg.',
-      ndwi: 'NDWI — Surface Water',
-      ndmi: 'NDMI — Moisture Index',
-      nbr: 'NBR — Burn Ratio',
-      bsi: 'BSI — Bare Soil Index',
-    };
+    const baseline = details.baseline?.valueMean ?? details.baseline ?? 0;
+    const current = details.current?.valueMean ?? details.current ?? 0;
 
-    return {
-      indicator: key.toUpperCase(),
-      label: INDICATOR_LABELS[key.toLowerCase()] ?? key.toUpperCase(),
-      baseline: val.baseline ?? 0,
-      current: val.current ?? 0,
+    return [{
+      indicator: 'NDVI',
+      label: 'NDVI — Vegetation Vigor',
+      baseline: typeof baseline === 'number' ? baseline : 0,
+      current: typeof current === 'number' ? current : 0,
       delta,
       deltaPercent,
       classification,
-    };
-  });
+    }];
+  } catch (err) {
+    console.error('[ChangeDetectionPanel] Error parsing changes:', err);
+    return [];
+  }
 }
 
 export function ChangeDetectionPanel({ projectId }: { projectId: string }) {

@@ -16,17 +16,20 @@ interface IndicatorPoint {
 export function HistoricalChart({ projectId }: { projectId: string }) {
   const [indicator, setIndicator] = useState('ndvi');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['intelligence-history', projectId, indicator],
-    queryFn: () => intelligenceApi.getIndicatorHistory(projectId, indicator)
+    queryFn: () => intelligenceApi.getIndicatorHistory(projectId, indicator),
+    retry: false,
   });
 
-  const chartData: IndicatorPoint[] = (data ?? []).map((d: { date: string; value: number; isBaseline?: boolean; confidence?: number }) => ({
-    date: new Date(d.date).toLocaleDateString(),
-    value: d.value,
-    baseline: d.isBaseline,
-    confidence: d.confidence ?? 0.7,
-  }));
+  const chartData: IndicatorPoint[] = (data?.points ?? data ?? [])
+    .filter((d: any) => d && typeof d.date === 'string' && typeof d.value === 'number')
+    .map((d: { date: string; value: number; isBaseline?: boolean; confidence?: number }) => ({
+      date: new Date(d.date).toLocaleDateString(),
+      value: d.value,
+      baseline: d.isBaseline,
+      confidence: d.confidence ?? 0.7,
+    }));
 
   const trendDirection = chartData.length > 1
     ? chartData[chartData.length - 1].value - chartData[0].value
@@ -63,9 +66,13 @@ export function HistoricalChart({ projectId }: { projectId: string }) {
           <div className="h-[300px] flex items-center justify-center">
             <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
           </div>
+        ) : error ? (
+          <div className="h-[300px] flex items-center justify-center text-muted-foreground text-sm">
+            Unable to load historical data. Please try again later.
+          </div>
         ) : chartData.length === 0 ? (
           <div className="h-[300px] flex items-center justify-center text-muted-foreground">
-            No historical data available.
+            No historical data available. Run MRV analysis to populate historical observations.
           </div>
         ) : (
           <div className="h-[300px] w-full mt-4">

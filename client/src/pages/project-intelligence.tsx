@@ -41,12 +41,23 @@ export default function ProjectIntelligenceOverview() {
   const { data: project, isLoading: projectLoading } = useQuery({
     queryKey: ['/api/projects', projectId],
     queryFn: async () => {
+      console.log(`[Diagnostic] Fetching project data for ID: ${projectId}`);
       const token = localStorage.getItem('bluecarbon_token');
-      const res = await fetch(`/api/projects/${projectId}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error('Failed to fetch project');
-      return res.json();
+      try {
+        const res = await fetch(`/api/projects/${projectId}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!res.ok) {
+          console.error(`[Diagnostic] Project fetch failed with status ${res.status}`);
+          throw new Error('Failed to fetch project');
+        }
+        const data = await res.json();
+        console.log(`[Diagnostic] Project fetch successful`, data);
+        return data;
+      } catch (err) {
+        console.error(`[Diagnostic] Project fetch error:`, err);
+        throw err;
+      }
     },
     enabled: !!projectId,
   });
@@ -93,7 +104,8 @@ export default function ProjectIntelligenceOverview() {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) return [];
-      return res.json();
+      const json = await res.json();
+      return Array.isArray(json) ? json : (json.data ?? []);
     },
   });
 
@@ -119,10 +131,12 @@ export default function ProjectIntelligenceOverview() {
   const hasBoundary = !!project?.landBoundary;
 
   const filteredProjectComparisons = useMemo(
-    () =>
-      (allProjects as Array<{ id: string; name: string; ecosystemType?: string; mrvStatus?: string; area?: number }>)
-        .filter((p) => p.id !== projectId && `${p.name} ${p.ecosystemType ?? ''}`.toLowerCase().includes(projectSearch.toLowerCase()))
-        .slice(0, 6),
+    () => {
+      const projects = Array.isArray(allProjects) ? allProjects : [];
+      return projects
+        .filter((p) => p && p.id !== projectId && `${p.name ?? ''} ${p.ecosystemType ?? ''}`.toLowerCase().includes(projectSearch.toLowerCase()))
+        .slice(0, 6);
+    },
     [allProjects, projectId, projectSearch],
   );
 
@@ -147,8 +161,9 @@ export default function ProjectIntelligenceOverview() {
       const parsed = typeof project.landBoundary === 'string'
         ? JSON.parse(project.landBoundary)
         : project.landBoundary;
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : [];
+    } catch (err) {
+      console.warn('[ProjectIntelligence] Failed to parse landBoundary:', err);
       return [];
     }
   }, [project?.landBoundary]);
