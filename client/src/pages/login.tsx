@@ -21,7 +21,6 @@ const demoCredentials = [
   { email: 'admin@bluecarbon.com', password: 'admin123', role: 'Admin' },
   { email: 'verifier1@bluecarbon.com', password: 'verifier123', role: 'Verifier' },
   { email: 'alice@bluecarbon.com', password: 'password123', role: 'Contributor' },
-  { email: 'bob@bluecarbon.com', password: 'password123', role: 'Buyer' },
 ];
 
 export default function Login() {
@@ -33,7 +32,7 @@ export default function Login() {
   // Redirect if already authenticated
   useEffect(() => {
     if (!isLoading && isAuthenticated && user) {
-      const redirectMap = { admin: '/admin', verifier: '/verifier', contributor: '/dashboard', buyer: '/marketplace' };
+      const redirectMap = { admin: '/operations', verifier: '/operations', contributor: '/dashboard' };
       const dest = redirectMap[user.role as keyof typeof redirectMap] || '/dashboard';
       setLocation(dest);
     }
@@ -56,7 +55,7 @@ export default function Login() {
     },
     onSuccess: (data: any) => {
       login(data.user, data.token);
-      const redirectMap = { admin: '/admin', verifier: '/verifier', contributor: '/dashboard', buyer: '/marketplace' };
+      const redirectMap = { admin: '/operations', verifier: '/operations', contributor: '/dashboard' };
       const dest = redirectMap[data.user.role as keyof typeof redirectMap] || '/dashboard';
 
       toast({ title: data.message || 'Welcome back!', description: `Logged in as ${data.user.name}` });
@@ -82,10 +81,10 @@ export default function Login() {
     },
     onSuccess: (data: any) => {
       login(data.user, data.token);
-      const redirectMap = { contributor: '/dashboard', buyer: '/marketplace' };
+      const redirectMap = { contributor: '/dashboard' };
       const dest = redirectMap[data.user.role as keyof typeof redirectMap] || '/dashboard';
 
-      toast({ title: data.message || 'Account created!', description: 'Welcome to BlueCarbon Ledger' });
+      toast({ title: data.message || 'Account created!', description: 'Welcome to NEVARA' });
 
       // Delay navigation slightly to ensure state propagation
       setTimeout(() => {
@@ -128,11 +127,11 @@ export default function Login() {
               <h1 className="text-4xl md:text-5xl font-heading font-bold">NEVARA</h1>
             </div>
             <p className="text-xl md:text-2xl text-white/90">
-              Blockchain-based Blue Carbon Credit Registry
+              Ecological Monitoring, Reporting & Verification Platform
             </p>
             <div className="text-white/80 text-lg leading-relaxed font-medium space-y-2">
-              <p>Explore, verify, and bring your blue carbon projects to life.</p>
-              <p>Step into a system where every hectare tells a verifiable story.</p>
+              <p>Register, verify, and run GIS / GEE multi-spectral analysis on your ecological projects.</p>
+              <p>Step into an MRV workflow where every ecosystem polygon is continuously monitored.</p>
             </div>
             <HowItWorksModal>
               <Button variant="outline" size="lg" className="bg-white/10 border-white/20 text-white hover:bg-white/20">
@@ -213,37 +212,12 @@ export default function Login() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="signup-role">Account Type</Label>
-                      <Select
-                        value={signupForm.watch('role')}
-                        onValueChange={(value) => signupForm.setValue('role', value as 'contributor' | 'buyer')}
-                      >
-                        <SelectTrigger id="signup-role" data-testid="select-role">
-                          <SelectValue placeholder="Select your account type" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="contributor" data-testid="option-contributor">
-                            <div className="flex items-center gap-2">
-                              <Building2 className="w-4 h-4" />
-                              <div>
-                                <div className="font-medium">Contributor</div>
-                                <div className="text-xs text-muted-foreground">Submit blue carbon projects</div>
-                              </div>
-                            </div>
-                          </SelectItem>
-                          <SelectItem value="buyer" data-testid="option-buyer">
-                            <div className="flex items-center gap-2">
-                              <ShoppingCart className="w-4 h-4" />
-                              <div>
-                                <div className="font-medium">Buyer</div>
-                                <div className="text-xs text-muted-foreground">Purchase carbon credits</div>
-                              </div>
-                            </div>
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                      {signupForm.formState.errors.role && (
-                        <p className="text-sm text-destructive">{signupForm.formState.errors.role.message}</p>
-                      )}
+                      <Input
+                        id="signup-role"
+                        disabled
+                        value="Contributor (Ecological Developer)"
+                        className="bg-background/50 cursor-not-allowed"
+                      />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="signup-email">Gmail Address</Label>
@@ -287,29 +261,28 @@ export default function Login() {
                 </TabsContent>
               </Tabs>
 
-              <div className="mt-6 pt-6 border-t">
-                <p className="text-sm text-muted-foreground mb-3 text-center">Demo Accounts (For Testing Only):</p>
-                <div className="grid gap-2">
-                  {demoCredentials.map((cred) => (
-                    <Button
-                      key={cred.email}
-                      variant="outline"
-                      size="sm"
-                      className="justify-between"
-                      onClick={() => fillDemoCredentials(cred.email, cred.password)}
-                      data-testid={`button-demo-${cred.role.toLowerCase()}`}
-                    >
-                      <span className="font-medium">{cred.role}</span>
-                      <code className="text-xs bg-muted px-2 py-1 rounded">
-                        {cred.email.split('@')[0]} / {cred.password}
-                      </code>
-                    </Button>
-                  ))}
+              {import.meta.env.DEV && (
+                <div className="mt-6 pt-6 border-t">
+                  <p className="text-sm text-muted-foreground mb-3 text-center">Demo Accounts (Dev Only):</p>
+                  <div className="grid gap-2">
+                    {demoCredentials.map((cred) => (
+                      <Button
+                        key={cred.email}
+                        variant="outline"
+                        size="sm"
+                        className="justify-between"
+                        onClick={() => fillDemoCredentials(cred.email, cred.password)}
+                        data-testid={`button-demo-${cred.role.toLowerCase()}`}
+                      >
+                        <span className="font-medium">{cred.role}</span>
+                        <code className="text-xs bg-muted px-2 py-1 rounded">
+                          {cred.email.split('@')[0]} / {cred.password}
+                        </code>
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-                <p className="text-xs text-muted-foreground mt-3 text-center">
-                  Regular users: Please create an account with your Gmail address
-                </p>
-              </div>
+              )}
             </CardContent>
           </Card>
         </div>

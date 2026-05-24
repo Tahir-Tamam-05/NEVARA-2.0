@@ -4,9 +4,9 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 // ENUM types for PostgreSQL
-export const userRoleEnum = pgEnum("user_role", ["admin", "verifier", "contributor", "buyer"]);
+// ENUM types for PostgreSQL
+export const userRoleEnum = pgEnum("user_role", ["admin", "verifier", "contributor"]);
 export const projectStatusEnum = pgEnum("project_status", ["pending", "verified", "rejected", "needs_clarification", "IDLE", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]);
-export const certificateStatusEnum = pgEnum("certificate_status", ["valid", "revoked"]);
 
 // Users table with role-based access
 export const users = pgTable("users", {
@@ -14,11 +14,11 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   password: text("password").notNull(),
-  role: userRoleEnum("role").notNull(), // 'admin' | 'verifier' | 'contributor' | 'buyer'
+  role: userRoleEnum("role").notNull(), // 'admin' | 'verifier' | 'contributor'
   username: text("username"), // Optional legacy field
-  location: text("location"), // Location for buyers and contributors
-  creditsPurchased: real("credits_purchased").default(0), // For buyers - total credits purchased
-  rewardPoints: real("reward_points").default(0), // For both - Blue Points reward
+  location: text("location"), // Location for contributors
+  creditsPurchased: real("credits_purchased").default(0), // For contributors (legacy field)
+  rewardPoints: real("reward_points").default(0), // Blue Points reward
   deletedAt: timestamp("deleted_at"), // Soft delete timestamp
 });
 
@@ -102,108 +102,6 @@ export const insertProjectSchema = createInsertSchema(projects).omit({
 export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type Project = typeof projects.$inferSelect;
 
-// Transactions table (blockchain transactions)
-// Task 4.1: Added indexes on projectId and blockId
-export const transactions = pgTable(
-  "transactions",
-  {
-    id: varchar("id").primaryKey(),
-    txId: text("tx_id").notNull().unique(),
-    from: text("from").notNull(),
-    to: text("to").notNull(),
-    credits: real("credits").notNull(),
-    projectId: varchar("project_id").notNull().references(() => projects.id),
-    timestamp: timestamp("timestamp").notNull(),
-    proofHash: text("proof_hash").notNull(),
-    blockId: varchar("block_id").references(() => blocks.id),
-    // New fields for the unified ledger (Task: Admin Ledger)
-    type: text("type"), // 'Mint' | 'Buy' | 'Sell' | 'Verify' | 'Rollback'
-    buyerId: varchar("buyer_id").references(() => users.id),
-    contributorId: varchar("contributor_id").references(() => users.id),
-    status: text("status").default("Completed"),
-  },
-  (table) => ({
-    projectIdIdx: index("transactions_project_id_idx").on(table.projectId),
-    blockIdIdx: index("transactions_block_id_idx").on(table.blockId),
-    toIdx: index("transactions_to_idx").on(table.to),
-  })
-);
-
-export type Transaction = typeof transactions.$inferSelect;
-
-// Blocks table (blockchain blocks)
-export const blocks = pgTable("blocks", {
-  id: varchar("id").primaryKey(),
-  index: integer("index").notNull(),
-  timestamp: timestamp("timestamp").notNull(),
-  merkleRoot: text("merkle_root").notNull(),
-  previousHash: text("previous_hash").notNull(),
-  blockHash: text("block_hash").notNull().unique(),
-  blockHashInput: text("block_hash_input").notNull(),
-  validatorSignature: text("validator_signature"),
-  transactionCount: integer("transaction_count").notNull(),
-});
-
-export type Block = typeof blocks.$inferSelect;
-
-// Credit Transactions table (tracks credit purchases between buyers and contributors)
-// Task 4.1: Added indexes on buyerId, contributorId, projectId
-// Task 3.1: Added certificateStatus field for revocation tracking
-// Task 5.1: Added idempotencyKey for duplicate request protection
-export const creditTransactions = pgTable(
-  "credit_transactions",
-  {
-    id: varchar("id").primaryKey(),
-    idempotencyKey: varchar("idempotency_key"), // Optional unique key to prevent duplicate purchases
-    buyerId: varchar("buyer_id").notNull().references(() => users.id),
-    contributorId: varchar("contributor_id").notNull().references(() => users.id),
-    projectId: varchar("project_id").notNull().references(() => projects.id),
-    credits: real("credits").notNull(),
-    amount: real("amount").default(0), // Total amount spent in USD
-    timestamp: timestamp("timestamp").notNull(),
-    certificateStatus: certificateStatusEnum("certificate_status").notNull().default("valid"), // "valid" | "revoked"
-  },
-  (table) => ({
-    buyerIdIdx: index("credit_tx_buyer_id_idx").on(table.buyerId),
-    contributorIdIdx: index("credit_tx_contributor_id_idx").on(table.contributorId),
-    projectIdIdx: index("credit_tx_project_id_idx").on(table.projectId),
-    idempotencyKeyUnique: uniqueIndex("credit_tx_idempotency_key_idx").on(table.idempotencyKey),
-  })
-);
-
-export type CreditTransaction = typeof creditTransactions.$inferSelect;
-
-// Reward Transactions table (immutable ledger for Blue Points)
-// Task 6.1: Added for production-grade reward audit trail
-export const rewardTransactions = pgTable(
-  "reward_transactions",
-  {
-    id: varchar("id").primaryKey(),
-    userId: varchar("user_id").notNull().references(() => users.id),
-    points: real("points").notNull(),
-    type: text("type").notNull(), // "EARNED" | "REVERSAL"
-    role: text("role").notNull(), // "BUYER" | "CONTRIBUTOR"
-    sourceTransactionId: varchar("source_transaction_id").references(() => creditTransactions.id),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
-  (table) => ({
-    userIdIdx: index("reward_tx_user_id_idx").on(table.userId),
-    sourceTxIdx: index("reward_tx_source_tx_idx").on(table.sourceTransactionId),
-  })
-);
-
-export type RewardTransaction = typeof rewardTransactions.$inferSelect;
-
-// Credit purchase schema
-export const creditPurchaseSchema = z.object({
-  contributorId: z.string().min(1, "Contributor ID is required"),
-  projectId: z.string().min(1, "Project ID is required"),
-  credits: z.number().positive("Credits must be positive"),
-  amount: z.number().nonnegative("Amount must be non-negative").optional(), // Added for Admin Ledger
-  idempotencyKey: z.string().optional(), // Optional client-provided key for idempotency
-});
-export type CreditPurchase = z.infer<typeof creditPurchaseSchema>;
-
 // Login schema - now uses email instead of username
 export const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -233,7 +131,7 @@ export const signupSchema = z.object({
       message: "Please use a Gmail address (@gmail.com)",
     }),
   password: passwordComplexitySchema,
-  role: z.enum(["contributor", "buyer"], {
+  role: z.enum(["contributor"], {
     errorMap: () => ({ message: "Please select your account type" }),
   }),
 });
@@ -337,14 +235,6 @@ export const AUDIT_ACTION_TYPES = {
 
 export type AuditActionType = (typeof AUDIT_ACTION_TYPES)[keyof typeof AUDIT_ACTION_TYPES];
 
-// ─── System Settings Table ──────────────────────────────────────────────────
-export const systemSettings = pgTable("system_settings", {
-  id: varchar("id").primaryKey(),
-  mintingEnabled: boolean("minting_enabled").default(true),
-});
-
-export type SystemSettings = typeof systemSettings.$inferSelect;
-
 // ─── Warnings Table ──────────────────────────────────────────────────────────
 export const warnings = pgTable("warnings", {
   id: varchar("id").primaryKey(),
@@ -355,18 +245,6 @@ export const warnings = pgTable("warnings", {
 });
 
 export type Warning = typeof warnings.$inferSelect;
-
-// ─── Rollbacks Table ─────────────────────────────────────────────────────────
-export const rollbacks = pgTable("rollbacks", {
-  id: varchar("id").primaryKey(),
-  adminId: varchar("admin_id").notNull().references(() => users.id),
-  targetId: varchar("target_id").notNull(),
-  type: text("type").notNull(), // 'Credit mint', 'Transaction', 'Marketplace listing'
-  reason: text("reason").notNull(),
-  timestamp: timestamp("timestamp").notNull().defaultNow(),
-});
-
-export type Rollback = typeof rollbacks.$inferSelect;
 // ─── MRV System Tables (New) ────────────────────────────────────────────────
 export const ndviMeasurements = pgTable(
   "ndvi_measurements",
@@ -437,5 +315,52 @@ export const mrvAuditLog = pgTable(
 export type NdviMeasurement = typeof ndviMeasurements.$inferSelect;
 export type MrvScore = typeof mrvScores.$inferSelect;
 export type MrvAuditLog = typeof mrvAuditLog.$inferSelect;
+
+// ─── Analysis Runs Table (Phase 1: Evidence Package) ────────────────────────
+export const analysisRuns = pgTable(
+  "analysis_runs",
+  {
+    id: varchar("id").primaryKey(),
+    runId: varchar("run_id", { length: 64 }).notNull().unique(),
+    projectId: varchar("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("created"), // created | running | complete | failed
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    evidencePath: text("evidence_path"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    projectIdIdx: index("idx_analysis_runs_project_id").on(table.projectId),
+    runIdIdx: index("idx_analysis_runs_run_id").on(table.runId),
+  })
+);
+
+export type AnalysisRun = typeof analysisRuns.$inferSelect;
+
+// ─── Report Reviews Table (Phase 4C: Report Review Workflow) ────────────────
+export const reportReviews = pgTable(
+  "report_reviews",
+  {
+    id: varchar("id").primaryKey(),
+    projectId: varchar("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    runId: text("run_id").notNull().references(() => analysisRuns.runId, { onDelete: "cascade" }),
+    reportPath: text("report_path").notNull(),
+    status: text("status").notNull().default("draft"),
+    reviewNotes: text("review_notes"),
+    reviewedBy: varchar("reviewed_by").references(() => users.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    projectRunIdx: uniqueIndex("report_reviews_project_run_unique").on(table.projectId, table.runId),
+    projectIdIdx: index("idx_report_reviews_project_id").on(table.projectId),
+    runIdIdx: index("idx_report_reviews_run_id").on(table.runId),
+    statusIdx: index("idx_report_reviews_status").on(table.status),
+  })
+);
+
+export type ReportReview = typeof reportReviews.$inferSelect;
 
 export * from "./schema.foundation";

@@ -38,13 +38,13 @@ async function seed() {
         name: 'Bob Smith',
         email: 'bob@bluecarbon.com',
         password: await bcrypt.hash('password123', 12),
-        role: 'buyer',
+        role: 'contributor',
         username: 'bob',
       },
     ];
 
     for (const user of demoUsers) {
-      await db.insert(users).values(user).onConflictDoNothing();
+      await db.insert(users).values(user as any).onConflictDoNothing();
       console.log(`✅ Created user: ${user.email}`);
     }
 

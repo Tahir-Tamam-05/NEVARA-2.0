@@ -29,7 +29,7 @@ import type { AnalysisJobPayload, GEEExecutionResult } from "./types";
 const GEE_SERVICE_URL =
   process.env.GEE_SERVICE_URL || process.env.MRV_SERVICE_URL || "";
 
-const LOG = "[MRV:GEEIntegration]";
+const LOG = "[MRV] [GEE]";
 
 // ─── Exponential backoff helper ───────────────────────────────────────────────
 

@@ -8,7 +8,7 @@ export default function HowItWorks() {
       <SubHero 
         label="Technical Architecture"
         title="The Science of Trust."
-        subtitle="How NEVARA automates integrity across the entire blue carbon credit lifecycle — from coastline to corporate balance sheet."
+        subtitle="How NEVARA automates integrity across the entire blue carbon monitoring lifecycle — from coastline to corporate balance sheet."
         breadcrumb="Home → How It Works"
       />
 
@@ -108,7 +108,7 @@ export default function HowItWorks() {
               },
               {
                 title: "LiDAR Point Cloud Analysis",
-                body: "Phase 3 integration. LiDAR returns three-dimensional canopy structure data — enabling precise above-ground biomass calculation without ground surveys. Required for Verra VM0033 v2.1 high-confidence credit issuance.",
+                body: "Phase 3 integration. LiDAR returns three-dimensional canopy structure data — enabling precise above-ground biomass calculation without ground surveys. Required for Verra VM0033 v2.1 high-confidence baseline reporting.",
                 tag: "Phase 3 · 3D biomass mapping",
                 icon: "🗼",
                 border: "border-blue-800/30"
@@ -135,17 +135,17 @@ export default function HowItWorks() {
           <div className="mt-10 p-7 rounded-2xl border border-emerald-800/30 bg-emerald-950/10">
             <p className="text-emerald-400 font-bold mb-3 uppercase tracking-wider text-xs">Green Credit Threshold</p>
             <p className="text-sm leading-relaxed text-gray-600 dark:text-gray-400 mb-5">
-              Carbon credits are only generated once a project site achieves
+              Ecological monitoring reports are generated once a project site achieves
               ≥40% canopy density — the minimum threshold set by India's
               Green Credit Rules 2025. NEVARA's MRV engine monitors and
-              certifies this threshold continuously, ensuring credits represent
+              certifies this threshold continuously, ensuring reports represent
               real, measurable restoration progress.
             </p>
             <div className="flex flex-wrap gap-3">
               {[
                 { label: "40% Minimum Canopy Density", color: "bg-teal-500/10 border-teal-500/20 text-teal-400" },
-                { label: "5 Yrs Monitoring Before First Issuance", color: "bg-amber-500/10 border-amber-500/20 text-amber-400" },
-                { label: "20% Non-Permanence Buffer Pool", color: "bg-blue-500/10 border-blue-500/20 text-blue-400" }
+                { label: "5 Yrs Monitoring Before First Verification", color: "bg-amber-500/10 border-amber-500/20 text-amber-400" },
+                { label: "20% Non-Permanence Buffering", color: "bg-blue-500/10 border-blue-500/20 text-blue-400" }
               ].map(badge => (
                 <span key={badge.label} className={`px-3 py-1 rounded-full border text-[10px] font-semibold ${badge.color}`}>
                   {badge.label}
@@ -159,16 +159,15 @@ export default function HowItWorks() {
       {/* ── PHASE 3 ─────────────────────────────────────────────────── */}
       <section className="bg-gray-50 dark:bg-[#060F0C] py-20">
         <div className="mx-auto max-w-7xl px-6">
-          <SectionLabel>Phase 03 · Blockchain Minting</SectionLabel>
+          <SectionLabel>Phase 03 · Immutable Audit Ledger</SectionLabel>
           <h2 className="font-syne mb-6 text-3xl font-bold text-gray-900 dark:text-white sm:text-4xl leading-tight">
-            One Credit.<br />One Block.<br />One Record Forever.
+            One Audit.<br />One Block.<br />One Record Forever.
           </h2>
           <p className="mb-10 max-w-2xl text-lg leading-relaxed text-gray-600 dark:text-gray-400">
-            Every tonne of verified CO₂e sequestration is converted into a
-            unique Carbon Credit Certificate (CCC) and minted as a block on
-            NEVARA's SHA-256 + Merkle tree ledger. The chain structure ensures
-            that tampering with any record invalidates every subsequent block —
-            making retroactive fraud computationally impossible.
+            Every ecological monitoring cycle is converted into a unique verification record and
+            appended as a block on NEVARA's SHA-256 + Merkle tree ledger. The chain structure ensures
+            that tampering with any record invalidates every subsequent block — making retroactive fraud
+            or data manipulation computationally impossible.
           </p>
 
           <div className="grid gap-8 md:grid-cols-2 mt-10">
@@ -178,11 +177,11 @@ export default function HowItWorks() {
                 {[
                   "Block Index + Timestamp",
                   "Project Coordinates (GPS polygon hash)",
-                  "Verified tCO₂e amount",
-                  "Verifier signature + methodology code",
+                  "Verified EHI & MRV Scores",
+                  "Verifier signature & methodology code",
                   "Previous block hash (chain linkage)",
                   "SHA-256 block hash (tamper seal)",
-                  "Merkle root of all transactions"
+                  "Merkle root of all observations"
                 ].map(item => (
                   <div key={item} className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
                     <span className="text-teal-500 inline-block w-4">⬡</span> {item}
@@ -196,7 +195,7 @@ export default function HowItWorks() {
               <div className="font-mono-jet text-xs text-teal-400 bg-black/40 p-6 rounded-xl border border-teal-900/30 leading-relaxed overflow-x-auto">
                 <div className="mb-1">Block #1,247</div>
                 <div className="mb-1">Project: Gurupur Estuary, Mangalore</div>
-                <div className="mb-1">tCO₂e: 1,200.00</div>
+                <div className="mb-1">EHI: 84 / 100</div>
                 <div className="mb-1">Verifier: NITK-WROE-002</div>
                 <div className="mb-1">Method: VM0033-v2.1</div>
                 <div className="mb-1">Hash: 0x9D2B...71E4</div>
@@ -209,52 +208,48 @@ export default function HowItWorks() {
             </div>
           </div>
 
-          <div className="mt-10 p-7 rounded-2xl border border-blue-800/30 bg-blue-950/10">
-            <p className="text-blue-400 font-bold mb-3 uppercase tracking-wider text-xs">Anti-Double-Counting Architecture</p>
+          <div className="mt-10 p-7 rounded-2xl border border-teal-950/30 bg-teal-950/10">
+            <p className="text-teal-400 font-bold mb-3 uppercase tracking-wider text-xs">Immutable Verification Registry & Traceability</p>
             <p className="text-sm leading-relaxed text-gray-600 dark:text-gray-400">
-              Once a credit is minted, it receives a unique token ID that cannot
-              be duplicated or re-issued. Once retired (used by a corporate buyer
-              for offsetting), the block is permanently marked as 'RETIRED' in
-              the public explorer — preventing the same credit from being sold
-              or claimed a second time. This is enforced at the ledger level,
-              not through administrative controls.
+              Once a monitoring cycle is verified, it receives a unique cryptographic seal that cannot
+              be duplicated or re-issued. Once finalized, the block is permanently marked as 'VERIFIED' in
+              the public explorer — preventing ecological claims from being modified or retroactively
+              manipulated. This is enforced at the ledger level, not through administrative controls.
             </p>
           </div>
         </div>
       </section>
-
-      {/* ── PHASE 4 ─────────────────────────────────────────────────── */}
       <section className="bg-white dark:bg-[#040D0B] py-20">
         <div className="mx-auto max-w-7xl px-6">
-          <SectionLabel>Phase 04 · Market Listing</SectionLabel>
+          <SectionLabel>Phase 04 · Public Registry & GIS Explorer</SectionLabel>
           <h2 className="font-syne mb-6 text-3xl font-bold text-gray-900 dark:text-white sm:text-4xl">
-            From Registry to Revenue.
+            From Observations to Permanent Intelligence.
           </h2>
           <p className="mb-10 max-w-2xl text-lg leading-relaxed text-gray-600 dark:text-gray-400">
-            Verified credits are listed on NEVARA's transparent marketplace,
-            accessible to India's 490+ CCTS-obligated industrial entities and
-            voluntary ESG buyers. Every purchase generates an instant PDF
-            certificate with an embedded QR code linking directly to the
-            originating blockchain block — providing audit-ready documentation
-            for ESG disclosures and SEBI reporting.
+            Verified monitoring cycles and environmental observations are published directly on
+            NEVARA's transparent public GIS explorer, accessible to academic researchers, regulatory bodies, and
+            voluntary ESG sponsors. Every monitoring milestone generates an instant PDF
+            restoration audit report with an embedded QR code linking directly to the
+            originating secure ledger block — providing audit-ready documentation
+            for ecological compliance and ESG disclosures.
           </p>
 
           <div className="grid gap-6 md:grid-cols-2 mt-10">
             {[
               {
-                title: "Mandatory Carbon Offset Demand",
-                label: "CCTS-Obligated Industries",
+                title: "Regulatory Compliance & Audit Reporting",
+                label: "Ecological Intelligence Reporting",
                 labelColor: "text-teal-400",
-                body: "490 industrial entities across cement, aluminum, petrochemicals, textiles, and steel sectors are now mandated under India's Carbon Credit Trading Scheme (CCTS) 2026 to meet greenhouse gas intensity targets. Companies that fail to meet targets must purchase verified Carbon Credit Certificates (CCCs) — or face regulatory penalties. NEVARA's credits are designed to satisfy BEE's Offset Mechanism requirements directly.",
-                stat: "490 obligated entities · Penalty for non-compliance",
+                body: "Environmental authorities, state forest departments, and regulatory bodies access fully traceable reports — each QR-linked to the secure ledger block and source project coordinates. The system provides verifiable proof of additionality and canopy survival rates to satisfy rigorous government audits and green credit guidelines.",
+                stat: "BEE Offset Mapped · Regulatory Ready",
                 border: "border-teal-800/30"
               },
               {
-                title: "Voluntary Carbon Demand",
-                label: "ESG & Net Zero Commitments",
+                title: "Voluntary Corporate ESG Sponsorship",
+                label: "Corporate Impact Verification",
                 labelColor: "text-emerald-400",
-                body: "India's largest corporates — Tata Group, Infosys, Wipro, Mahindra — have made net-zero commitments to investors and international sustainability frameworks. NEVARA's blue carbon credits, with their 20–30% premium over standard forestry credits and high biodiversity co-benefits, offer a compelling solution for ESG reporting, SEBI Business Responsibility & Sustainability Reports (BRSR), and investor-facing climate disclosures.",
-                stat: "20–30% premium over standard credits · BRSR audit-ready",
+                body: "Corporates funding coastal ecosystem restoration under CSR or voluntary ESG mandates receive continuous, data-driven proof of impact. NEVARA's GIS-linked verification ensures complete transparency of canopy density, above-ground biomass, and soil carbon index, direct to stakeholder disclosures.",
+                stat: "BRSR Audit Mapped · High-Confidence Analytics",
                 border: "border-emerald-800/30"
               }
             ].map(segment => (
@@ -268,15 +263,15 @@ export default function HowItWorks() {
           </div>
 
           <div className="mt-10 p-7 rounded-2xl border border-amber-800/30 bg-amber-950/10">
-            <p className="text-amber-400 font-bold mb-5 uppercase tracking-wider text-xs">What a Buyer Receives</p>
+            <p className="text-amber-400 font-bold mb-5 uppercase tracking-wider text-xs">What the MRV System Generates</p>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
               {[
-                "PDF Carbon Offset Certificate",
-                "Project location coordinates",
-                "tCO₂e amount + vintage year",
-                "QR code → live blockchain record",
-                "Verifier name + methodology",
-                "CCTS-ready documentation format"
+                "PDF Verification Audit Report",
+                "Project location coordinates & boundary",
+                "Canopy density + ecological metrics",
+                "QR code → secure ledger record",
+                "Verifier signature + methodology",
+                "Compliance-ready documentation format"
               ].map(item => (
                 <div key={item} className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
                   <span className="text-amber-500">◈</span> {item}
@@ -296,7 +291,7 @@ export default function HowItWorks() {
               { code: "VM0033 v2.1", name: "Verra VCS", status: "Methodology Aligned", detail: "Additionality, Leakage, Non-Permanence, Stratification, and Dynamic Boundary requirements mapped to NEVARA's project submission workflow.", border: "border-teal-800/30", color: "text-teal-400" },
               { code: "GS4GG", name: "Gold Standard", status: "SDG Tracking Ready", detail: "SDG 13, 14, and 8 auto-tagged on all projects. Safeguarding assessment included in contributor flow.", border: "border-purple-800/30", color: "text-purple-400" },
               { code: "CCTS 2026", name: "BEE India", status: "Offset Mechanism Ready", detail: "NEVARA's CCC format is designed to satisfy the Bureau of Energy Efficiency's Offset Mechanism portal requirements.", border: "border-emerald-800/30", color: "text-emerald-400" },
-              { code: "Art. 6.4", name: "Paris Agreement", status: "Phase 5 Target", detail: "Cross-border carbon trading eligibility under UNFCCC Article 6.4 is targeted for Phase 5 (2027).", border: "border-blue-800/30", color: "text-blue-400" }
+              { code: "Art. 6.4", name: "Paris Agreement", status: "Phase 5 Target", detail: "Cross-border ecological reporting recognition under UNFCCC Article 6.4 is targeted for Phase 5 (2027).", border: "border-blue-800/30", color: "text-blue-400" }
             ].map(block => (
               <div key={block.code} className={`rounded-xl border ${block.border} bg-white dark:bg-[#040D0B] p-5 text-left`}>
                 <div className={`text-sm font-bold ${block.color} mb-1`}>{block.code}</div>

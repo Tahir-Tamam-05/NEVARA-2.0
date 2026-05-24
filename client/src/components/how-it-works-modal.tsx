@@ -8,28 +8,33 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { HelpCircle, FileText, Shield, Link2, CheckCircle2, ChevronRight } from 'lucide-react';
+import { HelpCircle, FileText, Shield, Map, Landmark, ChevronRight, Activity, FileCheck } from 'lucide-react';
 
 const steps = [
   {
     icon: FileText,
     title: 'Project Submission',
-    description: 'Users submit blue carbon projects with details about CO₂ captured and upload proof documents. Each project is recorded in our system awaiting verification.',
+    description: 'Organizations submit coastal restoration projects, detailing ecosystem type, tree species, and uploading official proof documents.',
+  },
+  {
+    icon: Map,
+    title: 'GIS Polygon Validation',
+    description: 'The GIS engine processes project boundaries to calculate PostGIS-derived area and verify coordinate accuracy.',
+  },
+  {
+    icon: Activity,
+    title: 'GEE spectral Analysis',
+    description: 'Google Earth Engine executes multi-index analysis (NDVI, NDWI, EVI, NBR) across historical and current satellite imagery.',
   },
   {
     icon: Shield,
-    title: 'Verifier Review',
-    description: 'Authorized verifiers review project submissions and proof documents. They can approve or reject projects based on evidence quality and environmental impact.',
+    title: 'Verifier Evaluation',
+    description: 'Internal verifiers review environmental anomalies, trust scores, and temporal trends in the verifier operations console.',
   },
   {
-    icon: Link2,
-    title: 'Blockchain Recording',
-    description: 'Approved projects generate blockchain transactions with cryptographic hashes (SHA-256). Transactions are grouped into immutable blocks with Merkle roots for tamper-proof verification.',
-  },
-  {
-    icon: CheckCircle2,
-    title: 'Transparent Ledger',
-    description: 'All transactions and blocks are publicly viewable in the blockchain explorer. Anyone can verify data integrity by checking hashes, ensuring complete transparency.',
+    icon: FileCheck,
+    title: 'Certified Reporting',
+    description: 'A certified, tamper-evident MRV score and detailed PDF analysis report are generated to formalize the ecosystem assessment.',
   },
 ];
 
@@ -52,9 +57,9 @@ export function HowItWorksModal({ children }: HowItWorksModalProps) {
       </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-2xl font-heading">How BlueCarbon Ledger Works</DialogTitle>
+          <DialogTitle className="text-2xl font-heading">How Nevara MRV Works</DialogTitle>
           <DialogDescription>
-            Understanding blockchain transparency for carbon credit verification
+            Understanding ecological intelligence and verification pipeline
           </DialogDescription>
         </DialogHeader>
 

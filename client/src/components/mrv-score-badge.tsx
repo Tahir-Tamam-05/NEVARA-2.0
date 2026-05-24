@@ -19,7 +19,7 @@ export function MRVScoreBadge({ projectId, compact = false, className }: MRVScor
       if (!res.ok) throw new Error('Failed to fetch MRV score');
       return res.json();
     },
-    refetchInterval: (data) => (data?.status === 'PENDING' ? 5000 : false),
+    refetchInterval: (query) => ((query?.state?.data as any)?.status === 'PENDING' ? 5000 : false),
   });
 
   if (isLoading) {

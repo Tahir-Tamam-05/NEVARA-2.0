@@ -77,7 +77,7 @@ export function globalErrorHandler(
       severity: isOperational ? "WARN" : "ERROR",
       action: "request.error",
       detail: `${req.method} ${req.path} → ${statusCode}: ${err.message?.slice(0, 200)}`,
-    }).catch(() => {}); // fire-and-forget, never block response
+    });
   }
 
   // Never leak stack traces to clients in production

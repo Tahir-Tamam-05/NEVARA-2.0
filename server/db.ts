@@ -75,8 +75,22 @@ export function getDb() {
   return dbInstance;
 }
 
-export const db = new Proxy({} as ReturnType<typeof drizzle>, {
+// Safe db accessor — callers MUST check isDatabaseModeEnabled() before using.
+// Pattern:
+//   if (!isDatabaseModeEnabled()) return fallback;
+//   const { db } = await import("../db");
+//   await db.execute(...)
+export function getDbOrNull(): ReturnType<typeof drizzle> | null {
+  if (!databaseEnabled) return null;
+  return getDb();
+}
+
+// Backward-compat named export for existing call sites that do:
+//   const { db } = await import("../db");
+// These call sites MUST be guarded with isDatabaseModeEnabled() before reaching this.
+export const db: ReturnType<typeof drizzle> = new Proxy({} as ReturnType<typeof drizzle>, {
   get(_target, property, receiver) {
+    ensureDatabaseReady();
     const resolvedDb = getDb();
     return Reflect.get(resolvedDb as object, property, receiver);
   },

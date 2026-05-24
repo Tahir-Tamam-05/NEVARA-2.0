@@ -9,3 +9,4 @@ vite.config.ts.*
 .env.local
 migrations/server/gee-key.json.json
 server/gee-key.json.json
+gee-key.json.json

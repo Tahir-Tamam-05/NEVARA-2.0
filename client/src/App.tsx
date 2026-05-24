@@ -1,4 +1,3 @@
-import Why from "./pages/why";
 import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -15,10 +14,7 @@ import Roadmap from "./pages/new-landing/Roadmap";
 import About from "./pages/new-landing/About";
 import Login from "./pages/login";
 import UserDashboard from "./pages/user-dashboard";
-import AdminDashboard from "./pages/admin-dashboard";
-import VerifierDashboard from "./pages/verifier-dashboard";
-import Marketplace from "./pages/marketplace";
-import Explorer from "./pages/explorer";
+import OperationsDashboard from "./pages/operations-dashboard";
 import NotFound from "./pages/not-found";
 import TermsOfService from "./pages/terms";
 import PrivacyPolicy from "./pages/privacy";
@@ -48,10 +44,9 @@ function ProtectedRoute({
 
   if (allowedRoles && user && !allowedRoles.includes(user.role)) {
     const roleRedirects: Record<string, string> = {
-      admin: '/admin',
-      verifier: '/verifier',
+      admin: '/operations',
+      verifier: '/operations',
       contributor: '/dashboard',
-      buyer: '/marketplace',
     };
     return <Redirect to={roleRedirects[user.role] || '/dashboard'} />;
   }
@@ -72,7 +67,7 @@ function Router() {
         <Route path="/about" component={About} />
 
         {/* Platform Routes with Navbar */}
-        <Route path="/:rest*">
+        <Route path="/*">
           {() => (
             <>
               <Navbar />
@@ -81,20 +76,23 @@ function Router() {
                 <Route path="/dashboard">
                   {() => <ProtectedRoute component={UserDashboard} allowedRoles={['contributor']} />}
                 </Route>
-                <Route path="/marketplace">
-                  {() => <ProtectedRoute component={Marketplace} allowedRoles={['buyer']} />}
+                {/* Unified internal operations dashboard */}
+                <Route path="/operations">
+                  {() => <ProtectedRoute component={OperationsDashboard} allowedRoles={['verifier', 'admin']} />}
                 </Route>
-                <Route path="/admin">
-                  {() => <ProtectedRoute component={AdminDashboard} allowedRoles={['admin']} />}
-                </Route>
-                <Route path="/verifier">
-                  {() => <ProtectedRoute component={VerifierDashboard} allowedRoles={['verifier']} />}
-                </Route>
-                <Route path="/verifier/project/:id">
+                <Route path="/operations/project/:id">
                   {() => <ProtectedRoute component={ProjectIntelligenceOverview} allowedRoles={['verifier', 'admin']} />}
                 </Route>
-                <Route path="/explorer" component={Explorer} />
-                <Route path="/why" component={Why} />
+                {/* Legacy route redirects */}
+                <Route path="/admin">
+                  {() => <Redirect to="/operations" />}
+                </Route>
+                <Route path="/verifier">
+                  {() => <Redirect to="/operations" />}
+                </Route>
+                <Route path="/verifier/project/:id">
+                  {(params: any) => <Redirect to={`/operations/project/${params?.id ?? ''}`} />}
+                </Route>
                 <Route path="/terms" component={TermsOfService} />
                 <Route path="/privacy" component={PrivacyPolicy} />
                 <Route path="/projects/:id/mrv-report" component={MRVReport} />

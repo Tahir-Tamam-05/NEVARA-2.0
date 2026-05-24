@@ -34,6 +34,22 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'wouter', '@tanstack/react-query'],
+          gis: ['leaflet', 'react-leaflet', '@turf/turf'],
+          ui: [
+            '@radix-ui/react-dialog',
+            '@radix-ui/react-dropdown-menu',
+            '@radix-ui/react-tooltip',
+            '@radix-ui/react-select',
+            'lucide-react',
+          ],
+          viz: ['recharts', 'framer-motion'],
+        }
+      }
+    }
   },
   server: {
     host: "0.0.0.0",

@@ -44,10 +44,11 @@ function closeRingIfNeeded(ring: CoordinatePair[]): CoordinatePair[] {
 export function parsePolygonFromLandBoundary(rawBoundary: string): PolygonIngestionResult {
   const parsed = JSON.parse(rawBoundary) as unknown;
   const warnings: string[] = [];
-  let ring: CoordinatePair[] = [];
-
-  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-    const geojson = parsed as { type?: unknown; coordinates?: unknown };
+  let ring: CoordinatePair[] = [];  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    let geojson = parsed as any;
+    if (geojson.type === "Feature" && geojson.geometry && typeof geojson.geometry === "object") {
+      geojson = geojson.geometry;
+    }
     if (geojson.type === "Polygon" && Array.isArray(geojson.coordinates)) {
       const firstRing = geojson.coordinates[0];
       if (Array.isArray(firstRing)) {
@@ -57,7 +58,6 @@ export function parsePolygonFromLandBoundary(rawBoundary: string): PolygonIngest
       }
     }
   }
-
   if (ring.length === 0 && Array.isArray(parsed)) {
     if (parsed.length > 0 && isObjectCoordinate(parsed[0])) {
       ring = parsed.map((point) => [point.lng, point.lat]);

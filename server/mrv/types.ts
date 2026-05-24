@@ -71,6 +71,7 @@ export interface AnalysisJobPayload {
   startDate: string;
   endDate: string;
   retryCount?: number;
+  runId?: string;
   /** For monitoring cycles: the baseline observation record for delta computation */
   baselineSnapshot?: BaselineSnapshot;
   /** For trend/ecosystem analysis: prior monitoring snapshots */

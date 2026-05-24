@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { historicalObservationQueryService } from "./historical-observation-query";
 import { historicalAnalysisService } from "./historical-analysis-service";
 import { storage } from "../storage";
+import { monitoringCycleRepository } from "../mrv/monitoring-cycle-repository";
 import {
   computeEcosystemHealthIndex,
   buildAllMultiCycleComparisons,
@@ -76,7 +77,17 @@ export class ProjectIntelligenceAggregationService {
   }
 
   async getMonitoringTimeline(projectId: string) {
-    if (!(process.env.USE_DATABASE === "true" && process.env.DATABASE_URL)) return [];
+    if (!(process.env.USE_DATABASE === "true" && process.env.DATABASE_URL)) {
+      return monitoringCycleRepository.getMemoryCyclesByProject(projectId).map((c: any, idx: number) => ({
+        id: c.id,
+        cycleNumber: idx + 1,
+        cycleType: c.cycleType,
+        status: c.status,
+        startedAt: c.startedAt,
+        completedAt: c.completedAt ?? null,
+        cloudCoverPct: null,
+      }));
+    }
     const db = await this.db();
     const result = await db.execute(sql`
       SELECT
@@ -96,7 +107,40 @@ export class ProjectIntelligenceAggregationService {
 
   async getBaselineVsCurrent(projectId: string, indicator = "ndvi") {
     const rows = await historicalObservationQueryService.listByProject(projectId, indicator);
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      // Fallback: synthesize from MRV score when observation store is empty (e.g. after server restart)
+      if (indicator === "ndvi") {
+        const score = await storage.getMrvScore(projectId);
+        if (score && score.currentNdvi != null) {
+          const syntheticObs = {
+            observationType: "ndvi",
+            observedAt: new Date().toISOString(),
+            valueMean: score.currentNdvi,
+            valueMin: score.currentNdvi - 0.05,
+            valueMax: score.currentNdvi + 0.05,
+            valueMedian: score.currentNdvi,
+            valueStddev: 0.03,
+            valueUnit: "index",
+            confidence: 0.75,
+            qualityFlag: "acceptable",
+            rasterAssetPath: null,
+            thumbnailPath: null,
+            tileLayerPath: null,
+            sourceDataset: "derived_from_mrv_score",
+          };
+          const baselineNdvi = score.baselineNdvi ?? score.currentNdvi;
+          const delta = score.currentNdvi - baselineNdvi;
+          const deltaPct = baselineNdvi !== 0 ? (delta / baselineNdvi) * 100 : 0;
+          return {
+            baseline: { ...syntheticObs, valueMean: baselineNdvi },
+            current: syntheticObs,
+            delta,
+            deltaPct,
+          };
+        }
+      }
+      return null;
+    }
     const baseline = rows[0];
     const current = rows[rows.length - 1];
     const baselineValue = baseline.valueMean ?? 0;
@@ -118,7 +162,31 @@ export class ProjectIntelligenceAggregationService {
   }
 
   async getTrendPreparation(projectId: string, indicator = "ndvi") {
-    const rows = await historicalObservationQueryService.listByProject(projectId, indicator, 180);
+    let rows = await historicalObservationQueryService.listByProject(projectId, indicator, 180);
+
+    // Fallback: synthesize from MRV score when observation store is empty
+    if (rows.length === 0 && indicator === "ndvi") {
+      const score = await storage.getMrvScore(projectId);
+      if (score && score.currentNdvi != null) {
+        rows = [{
+          observationType: "ndvi",
+          observedAt: new Date().toISOString(),
+          valueMean: score.currentNdvi,
+          valueMin: score.currentNdvi - 0.05,
+          valueMax: score.currentNdvi + 0.05,
+          valueMedian: score.currentNdvi,
+          valueStddev: 0.03,
+          valueUnit: "index",
+          confidence: 0.75,
+          qualityFlag: "acceptable",
+          rasterAssetPath: null,
+          thumbnailPath: null,
+          tileLayerPath: null,
+          sourceDataset: "derived_from_mrv_score",
+        }];
+      }
+    }
+
     const points = rows
       .filter((row) => typeof row.valueMean === "number")
       .map((row, idx) => ({ x: idx + 1, y: row.valueMean as number }));
@@ -139,9 +207,9 @@ export class ProjectIntelligenceAggregationService {
     const trend = await this.getTrendPreparation(projectId, "ndvi");
     const monitoringTimeline = await this.getMonitoringTimeline(projectId);
 
-    // Load historical snapshots for EHI
+    // Load historical snapshots for EHI (database mode only)
     const historicalSnapshots = await historicalAnalysisService.getHistoricalSnapshots(projectId, 36);
-    const ehi = computeEcosystemHealthIndex(historicalSnapshots);
+    let ehi = computeEcosystemHealthIndex(historicalSnapshots);
     const multiCycleTrends = buildAllMultiCycleComparisons(historicalSnapshots);
     const [anomalyMarkers, restorationRisk, automatedInsights, trajectory, seasonalPatterns] = await Promise.all([
       anomalyDetectionFoundationService.detectTrendAnomalyMarkers(projectId),
@@ -153,6 +221,21 @@ export class ProjectIntelligenceAggregationService {
 
     // Quality score from latest NDVI
     const latestNdvi = (comparison as { current?: { valueMean?: number } } | null)?.current?.valueMean ?? null;
+
+    // Fallback: use MRV trustScore for EHI when no DB snapshots available (dev/in-memory mode)
+    if (ehi.ecosystemHealthIndex === 0 || historicalSnapshots.length === 0) {
+      const mrvScore = await storage.getMrvScore(projectId);
+      if (mrvScore && mrvScore.trustScore != null && mrvScore.trustScore > 0) {
+        const fallbackConfidence = mrvScore.confidence === "HIGH" ? 0.85 : mrvScore.confidence === "MEDIUM" ? 0.65 : 0.45;
+        ehi = {
+          ...ehi,
+          ecosystemHealthIndex: mrvScore.trustScore / 100,
+          overallTrajectory: ehi.overallTrajectory ?? "stable",
+          confidence: fallbackConfidence,
+        };
+      }
+    }
+
     const qualityScore = computeEnvironmentalQualityScore({
       ndviMean: latestNdvi,
       ndmiMean: null,
@@ -171,6 +254,8 @@ export class ProjectIntelligenceAggregationService {
       )
     );
 
+    const cycleCount = Array.isArray(monitoringTimeline) ? monitoringTimeline.length : 0;
+
     return {
       projectId,
       registryId: project?.registryId ?? null,
@@ -178,7 +263,7 @@ export class ProjectIntelligenceAggregationService {
       ecosystemType: project?.ecosystemType ?? null,
       baselineVsCurrent: comparison,
       trend,
-      monitoringTimelineCount: Array.isArray(monitoringTimeline) ? monitoringTimeline.length : 0,
+      monitoringTimelineCount: cycleCount,
       status: project?.mrvStatus ?? "NONE",
       ecosystemHealthIndex: ehi.ecosystemHealthIndex,
       ecosystemTrajectory: ehi.overallTrajectory,

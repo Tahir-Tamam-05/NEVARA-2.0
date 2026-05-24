@@ -207,7 +207,7 @@ function Footer() {
             </div>
             <span className="font-bold text-gray-900 dark:text-white tracking-wide">NEVARA</span>
           </div>
-          <span className="text-gray-500 dark:text-gray-600 text-[10px] uppercase tracking-widest pl-8">BlueCarbon Ledger</span>
+          <span className="text-gray-500 dark:text-gray-600 text-[10px] uppercase tracking-widest pl-8">NEVARA Cryptographic Ledger</span>
         </div>
 
         <div className="flex gap-6 flex-wrap justify-center">

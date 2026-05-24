@@ -1,9 +1,9 @@
 /**
  * Task 9.3: Compliance Disclaimer Component
  *
- * Displays the mandatory "not a government-recognized carbon registry" disclaimer
+ * Displays the mandatory ecological monitoring and MRV platform disclaimer
  * on all pages as required by the PRD. This ensures users are always aware of the
- * voluntary nature of the credits.
+ * independent nature of the reports.
  */
 import { AlertTriangle } from 'lucide-react';
 
@@ -27,9 +27,9 @@ export function ComplianceDisclaimer({
       >
         <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
         <span>
-          <strong>Voluntary Credits Only:</strong> Nevara is not a government-recognized
-          carbon registry. Credits are voluntary digital representations for ESG and sustainability
-          reporting only and do not constitute compliance-market carbon credits.
+          <strong>Independent Monitoring Only:</strong> Nevara is an independent ecological
+          monitoring and MRV platform. All metrics are digital representations for ESG and sustainability
+          reporting only and do not constitute compliance-market regulatory credits.
         </span>
       </div>
     );
@@ -46,10 +46,10 @@ export function ComplianceDisclaimer({
       <div className="container mx-auto flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
         <p>
-          <strong>Disclaimer:</strong> Nevara operates as a technology platform and is{' '}
-          <strong>not a government-recognized carbon registry</strong>. All credits are voluntary
-          digital representations for ESG and sustainability reporting purposes only. They do not
-          constitute compliance-market carbon credits under any regulatory framework.
+          <strong>Disclaimer:</strong> Nevara operates as a technology platform and is an{' '}
+          <strong>independent ecological monitoring and MRV platform</strong>. All metrics and reports are digital
+          representations for ESG and sustainability reporting purposes only. They do not
+          constitute compliance-market carbon or environmental credits under any regulatory framework.
         </p>
       </div>
     </div>

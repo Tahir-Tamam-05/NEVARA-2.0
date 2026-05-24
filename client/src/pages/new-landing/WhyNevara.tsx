@@ -8,7 +8,7 @@ export default function WhyNevara() {
       <SubHero 
         label="The Problem We Solve"
         title="Closing the Integrity Gap."
-        subtitle="Blue carbon represents the world's most powerful natural climate solution — and the least accessible. NEVARA exists to close the $2 billion 'trust deficit' that keeps it underutilised."
+        subtitle="Blue carbon represents the world's most powerful natural climate solution — and the least accessible. NEVARA exists to close the $2 billion 'trust deficit' that keeps it under-monitored."
       />
 
       {/* ── THE MARKET GAP ───────────────────────────────────────────── */}
@@ -22,7 +22,7 @@ export default function WhyNevara() {
             Coastal ecosystems — mangroves, seagrass meadows, salt marshes —
             sequester carbon at up to 10 times the rate of tropical rainforests,
             and store it for thousands of years in anaerobic soil. Despite this,
-            blue carbon represents less than 1% of global carbon market volume.
+            blue carbon represents less than 1% of global environmental monitoring volume.
             The reason is not a lack of potential — it is a lack of credible,
             accessible measurement infrastructure.
           </p>
@@ -33,7 +33,7 @@ export default function WhyNevara() {
                 num: "01",
                 tag: "Technical Barrier",
                 title: "Too Complex to Measure",
-                body: "Unlike terrestrial forestry, blue carbon stocks exist in tidal wetlands where traditional methods — soil cores, field surveys — are expensive, dangerous, and infrequent. A single manual audit can cost ₹12–50 lakh and take 6–18 months. Most project developers cannot afford the scientific rigour required for institutional credibility — so they simply do not enter the market.",
+                body: "Unlike terrestrial forestry, blue carbon stocks exist in tidal wetlands where traditional methods — soil cores, field surveys — are expensive, dangerous, and infrequent. A single manual audit can cost ₹12–50 lakh and take 6–18 months. Most project developers cannot afford the scientific rigour required for institutional credibility — so they simply lack the tools to verify their ecosystems.",
                 border: "border-red-900/30",
                 grad: "from-red-900/10"
               },
@@ -49,7 +49,7 @@ export default function WhyNevara() {
                 num: "03",
                 tag: "Market Barrier",
                 title: "A $2 Billion Trust Deficit",
-                body: "Corporate buyers — particularly Indian conglomerates with SEBI BRSR reporting obligations — cannot purchase blue carbon credits they cannot audit. Without traceable, verifiable provenance, a credit is merely a claim. This trust gap has historically excluded some of the world's most carbon-dense ecosystems from the market that could fund their protection.",
+                body: "Corporate partners — particularly Indian conglomerates with SEBI BRSR reporting obligations — cannot leverage blue carbon metrics they cannot audit. Without traceable, verifiable provenance, a report is merely a claim. This trust gap has historically excluded some of the world's most carbon-dense ecosystems from the platforms that could fund their protection.",
                 border: "border-orange-900/30",
                 grad: "from-orange-900/10"
               }
@@ -75,9 +75,9 @@ export default function WhyNevara() {
             The Communities Who Protect<br />the Coastline Are Paid Last.
           </h2>
           <p className="mb-14 max-w-2xl text-lg leading-relaxed text-gray-600 dark:text-gray-400">
-            In traditional carbon project structures, value flows upward.
+            In traditional conservation project structures, value flows upward.
             Project developers, auditing firms, and international brokers
-            capture the majority of credit revenue. The coastal farmers,
+            capture the majority of project value. The coastal farmers,
             fishing communities, and forest departments who actually
             maintain and protect the ecosystems receive a fraction —
             if anything at all.
@@ -85,15 +85,15 @@ export default function WhyNevara() {
 
           <div className="grid gap-8 md:grid-cols-2 mt-12">
             <div className="rounded-2xl border border-red-900/30 bg-red-950/20 p-8 flex flex-col">
-              <span className="text-red-400 text-[10px] font-bold uppercase tracking-widest mb-6">Traditional Carbon Project</span>
+              <span className="text-red-400 text-[10px] font-bold uppercase tracking-widest mb-6">Traditional Offset Project</span>
               <div className="space-y-4 flex-grow">
                 {[
                   { step: "Manual field audit", extra: "6–18 months" },
                   { step: "International broker", extra: "30–40% commission" },
                   { step: "Third-party certification", extra: "₹15–50 lakh per project" },
-                  { step: "Community payment", extra: "< 20% of credit value" },
+                  { step: "Community payment", extra: "< 20% of project value" },
                   { step: "Second audit", extra: "2+ years later" },
-                  { step: "Credit issuance", extra: "Unverifiable by buyer" },
+                  { step: "Report generation", extra: "Unverifiable by partner" },
                 ].map((s, i) => (
                   <div key={i} className="flex justify-between items-center text-sm border-b border-red-900/20 pb-3">
                     <span className="text-gray-600 dark:text-gray-300">{s.step}</span>
@@ -107,15 +107,15 @@ export default function WhyNevara() {
             </div>
 
             <div className="rounded-2xl border border-teal-800/30 bg-teal-950/10 p-8 flex flex-col">
-              <span className="text-teal-400 text-[10px] font-bold uppercase tracking-widest mb-6">NEVARA Carbon Project</span>
+              <span className="text-teal-400 text-[10px] font-bold uppercase tracking-widest mb-6">NEVARA Monitoring Project</span>
               <div className="space-y-4 flex-grow">
                 {[
                   { step: "GIS submission", extra: "Same day" },
                   { step: "AI MRV pre-screening", extra: "72 hours" },
                   { step: "Expert verifier review", extra: "Transparent, fixed" },
-                  { step: "Community payment", extra: "60% of credit value" },
+                  { step: "Community payment", extra: "60% of project value" },
                   { step: "Ongoing monitoring", extra: "Continuous, automated" },
-                  { step: "Credit issuance", extra: "QR-linked blockchain" },
+                  { step: "Report generation", extra: "QR-linked secure ledger" },
                 ].map((s, i) => (
                   <div key={i} className="flex justify-between items-center text-sm border-b border-teal-900/20 pb-3">
                     <span className="text-gray-600 dark:text-gray-300">{s.step}</span>
@@ -124,7 +124,7 @@ export default function WhyNevara() {
                 ))}
               </div>
               <div className="mt-8 pt-4 border-t border-teal-800/30 text-xs font-semibold text-teal-400">
-                60% of every credit sale goes directly to contributors
+                60% of every project benefit goes directly to contributors
               </div>
             </div>
           </div>
@@ -137,8 +137,8 @@ export default function WhyNevara() {
               <div className="h-full bg-teal-900/60 w-[20%] flex items-center px-4 text-[10px] font-bold text-gray-600 dark:text-gray-300 uppercase">20% Audit Pool</div>
             </div>
             <p className="text-[10px] text-gray-500 mt-4 leading-relaxed italic">
-              "Payments distributed automatically on credit sale through smart
-               contract logic — no manual processing, no administrative delay."
+              "Benefits distributed automatically on report verification through secure
+               platform logic — no manual processing, no administrative delay."
             </p>
           </div>
         </div>
@@ -156,10 +156,10 @@ export default function WhyNevara() {
             {[
               { label: "Audit Method", old: "Manual field survey, 6–18 months", new: "AI + satellite, continuous", icon: "🕒" },
               { label: "Verification Cost", old: "₹15–50 lakh per project", new: "Transparent fixed fee, platform-subsidised for pilots", icon: "📉" },
-              { label: "Time to First Credit", old: "2+ years from submission", new: "72-hour expert review, credit issued on approval", icon: "⚡" },
-              { label: "Community Revenue", old: "< 20% of credit value", new: "60% of credit value, automated", icon: "💎" },
-              { label: "Buyer Traceability", old: "PDF certificate, no live audit trail", new: "QR → blockchain block → project coordinates", icon: "🔗" },
-              { label: "Double-Counting Risk", old: "Administrative controls only", new: "Mathematically impossible (SHA-256 ledger)", icon: "🔒" },
+              { label: "Time to First Report", old: "2+ years from submission", new: "72-hour expert review, report generated on approval", icon: "⚡" },
+              { label: "Community Share", old: "< 20% of project value", new: "60% of project value, automated", icon: "💎" },
+              { label: "Partner Traceability", old: "PDF report, no live audit trail", new: "QR → secure ledger block → project coordinates", icon: "🔗" },
+              { label: "Data Integrity Risk", old: "Administrative controls only", new: "Mathematically secure (SHA-256 ledger)", icon: "🔒" },
             ].map(row => (
               <div key={row.label} className="p-5 rounded-xl border border-gray-200 dark:border-white/5 bg-white dark:bg-[#040D0B] flex gap-4 transition-all hover:bg-black/5 dark:bg-white/[0.02]">
                 <div className="text-2xl pt-1">{row.icon}</div>
@@ -179,13 +179,13 @@ export default function WhyNevara() {
       {/* ── OUTCOME ───────────────────────────────────────────────────── */}
       <section className="bg-white dark:bg-[#040D0B] py-20 text-center">
         <div className="mx-auto max-w-7xl px-6">
-          <h2 className="font-syne mb-6 text-3xl font-bold text-gray-900 dark:text-white">The Result: Credits the Market Can Trust.</h2>
+          <h2 className="font-syne mb-6 text-3xl font-bold text-gray-900 dark:text-white">The Result: Reports the Public Can Trust.</h2>
           <p className="mx-auto max-w-2xl text-lg text-gray-600 dark:text-gray-400 mb-14 leading-relaxed">
-            NEVARA credits are not claims. They are blockchain-verified,
+            NEVARA reports are not claims. They are cryptographically verified,
             satellite-monitored, expert-reviewed records of real carbon
             sequestration in real coastal ecosystems. For the first time,
-            Indian blue carbon can compete on the global voluntary market —
-            and satisfy the mandatory offset requirements of the CCTS 2026.
+            Indian blue carbon can be audited on a secure ledger —
+            and satisfy the rigorous ecological disclosure requirements of the CCTS 2026.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 max-w-4xl mx-auto mb-16">

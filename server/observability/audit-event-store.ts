@@ -148,23 +148,23 @@ async function persistToDb(event: AuditEvent): Promise<void> {
   try {
     // Lazy import to avoid circular deps
     const { db } = await import("../db");
+    const { sql } = await import("drizzle-orm");
     await db.execute(
-      `INSERT INTO eco_monitoring.audit_events
-         (id, ts, category, severity, project_id, cycle_id, user_id, action, detail, meta)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-       ON CONFLICT (id) DO NOTHING`,
-      [
-        event.id,
-        event.ts,
-        event.category,
-        event.severity,
-        event.projectId ?? null,
-        event.cycleId ?? null,
-        event.userId ?? null,
-        event.action,
-        event.detail,
-        event.meta ? JSON.stringify(event.meta) : null,
-      ]
+      sql`INSERT INTO eco_monitoring.audit_events
+          (id, ts, category, severity, project_id, cycle_id, user_id, action, detail, meta)
+        VALUES (
+          ${event.id},
+          ${event.ts},
+          ${event.category},
+          ${event.severity},
+          ${event.projectId ?? null},
+          ${event.cycleId ?? null},
+          ${event.userId ?? null},
+          ${event.action},
+          ${event.detail},
+          ${event.meta ? JSON.stringify(event.meta) : null}
+        )
+        ON CONFLICT (id) DO NOTHING`
     );
   } catch {
     // Silently swallow — logged at caller level

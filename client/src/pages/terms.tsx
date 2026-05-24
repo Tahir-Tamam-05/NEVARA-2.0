@@ -20,22 +20,22 @@ export default function TermsOfService() {
               <h2 className="text-xl font-semibold">1. Acceptance of Terms</h2>
             </div>
             <p className="text-gray-700 dark:text-gray-300">
-              By accessing and using BlueCarbon Ledger, you accept and agree to be bound by the terms and provision of this agreement. If you do not agree to abide by these terms, please do not use this service.
+              By accessing and using NEVARA, you accept and agree to be bound by the terms and provision of this agreement. If you do not agree to abide by these terms, please do not use this service.
             </p>
           </section>
 
           <section className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-sm">
             <div className="flex items-center gap-3 mb-4">
               <Leaf className="w-6 h-6 text-green-600" />
-              <h2 className="text-xl font-semibold">2. Nature of Carbon Credits</h2>
+              <h2 className="text-xl font-semibold">2. Nature of Ecological Metrics & Reports</h2>
             </div>
             <p className="text-gray-700 dark:text-gray-300 mb-4">
-              BlueCarbon Ledger provides a platform for voluntary carbon offset credits from blue carbon ecosystems (mangroves, seagrass, salt marshes). These credits are:
+              NEVARA provides a platform for continuous ecological monitoring and MRV reports of coastal blue carbon ecosystems (mangroves, seagrass, salt marshes). These metrics and reports are:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
-              <li><strong>Voluntary</strong> - Not compliant with mandatory emissions trading schemes</li>
-              <li><strong>Not government-recognized</strong> - Not registered with any national or international carbon registry</li>
-              <li><strong>For disclosure purposes only</strong> - Suitable for ESG and sustainability reporting</li>
+              <li><strong>Independent</strong> - Not compliant with mandatory emissions trading schemes</li>
+              <li><strong>Not government-recognized</strong> - NEVARA is an independent technology platform, not a government-run ecological registry</li>
+              <li><strong>For disclosure purposes only</strong> - Designed for ESG audits, conservation monitoring, and sustainability reporting</li>
             </ul>
           </section>
 
@@ -45,12 +45,12 @@ export default function TermsOfService() {
               <h2 className="text-xl font-semibold">3. User Responsibilities</h2>
             </div>
             <p className="text-gray-700 dark:text-gray-300 mb-4">
-              As a user of BlueCarbon Ledger, you agree to:
+              As a user of NEVARA, you agree to:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
               <li>Provide accurate information during registration</li>
               <li>Submit only genuine project data and documentation</li>
-              <li>Not misrepresent the nature or quantity of carbon credits</li>
+              <li>Not misrepresent the nature or quality of ecological metrics</li>
               <li>Comply with all applicable laws and regulations</li>
               <li>Use the platform for its intended purpose</li>
             </ul>
@@ -59,11 +59,11 @@ export default function TermsOfService() {
           <section className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-sm">
             <h2 className="text-xl font-semibold mb-4">4. Project Submission & Verification</h2>
             <p className="text-gray-700 dark:text-gray-300 mb-4">
-              Projects submitted to BlueCarbon Ledger undergo verification by independent verifiers. While we strive for accuracy, we do not guarantee:
+              Projects submitted to NEVARA undergo verification by independent verifiers. While we strive for accuracy, we do not guarantee:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
-              <li>The accuracy of carbon sequestration calculations</li>
-              <li>The legitimacy of submitted projects</li>
+              <li>The absolute accuracy of calculated carbon sequestration or biomass estimations</li>
+              <li>The ultimate legitimacy of submitted projects</li>
               <li>Continuous availability of the platform</li>
             </ul>
           </section>
@@ -71,14 +71,14 @@ export default function TermsOfService() {
           <section className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-sm">
             <h2 className="text-xl font-semibold mb-4">5. Intellectual Property</h2>
             <p className="text-gray-700 dark:text-gray-300">
-              All content, features, and functionality of BlueCarbon Ledger are owned by us and are protected by international copyright, trademark, and other intellectual property laws.
+              All content, features, and functionality of NEVARA are owned by us and are protected by international copyright, trademark, and other intellectual property laws.
             </p>
           </section>
 
           <section className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-sm">
             <h2 className="text-xl font-semibold mb-4">6. Limitation of Liability</h2>
             <p className="text-gray-700 dark:text-gray-300">
-              BlueCarbon Ledger shall not be liable for any indirect, incidental, special, consequential, or punitive damages resulting from your use or inability to use the platform. The platform is provided "as is" without warranty of any kind.
+              NEVARA shall not be liable for any indirect, incidental, special, consequential, or punitive damages resulting from your use or inability to use the platform. The platform is provided "as is" without warranty of any kind.
             </p>
           </section>
 
@@ -95,14 +95,14 @@ export default function TermsOfService() {
               <h2 className="text-xl font-semibold">8. Contact Information</h2>
             </div>
             <p className="text-gray-700 dark:text-gray-300">
-              For questions about these Terms of Service, please contact us through the platform or at support@bluecarbonledger.com
+              For questions about these Terms of Service, please contact us through the platform or at support@nevara.io
             </p>
           </section>
         </div>
 
         <div className="mt-12 text-center text-sm text-gray-500 dark:text-gray-400">
-          <p>© {new Date().getFullYear()} BlueCarbon Ledger. All rights reserved.</p>
-          <p className="mt-2">This is a voluntary carbon offset platform. Not a government-recognized carbon registry.</p>
+          <p>© {new Date().getFullYear()} NEVARA. All rights reserved.</p>
+          <p className="mt-2">This is an independent ecological monitoring and MRV platform. Not a government-recognized credit registry.</p>
         </div>
       </div>
     </div>

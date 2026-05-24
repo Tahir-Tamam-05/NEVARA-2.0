@@ -1,5 +1,8 @@
 import { sql } from "drizzle-orm";
 import type { MonitoringCycleStatus, MonitoringCycleType, PreparedObservation } from "./types";
+import { isDatabaseModeEnabled } from "../db";
+import { randomUUID } from "crypto";
+import { storage } from "../storage";
 
 interface DueProjectRow {
   id: string;
@@ -10,6 +13,10 @@ interface DueProjectRow {
 interface IdRow {
   id: string;
 }
+
+// In-memory store for development when USE_DATABASE=false
+const memoryCycles = new Map<string, any>();
+const memoryObservations = new Map<string, any[]>();
 
 export class MonitoringCycleRepository {
   private async db() {
@@ -24,6 +31,19 @@ export class MonitoringCycleRepository {
     status?: MonitoringCycleStatus;
     fixedCycleNumber?: number;
   }): Promise<string> {
+    if (!isDatabaseModeEnabled()) {
+      const cycleId = randomUUID();
+      memoryCycles.set(cycleId, {
+        id: cycleId,
+        projectId: params.projectId,
+        cycleType: params.cycleType,
+        status: params.status ?? "pending",
+        triggeredBy: params.triggeredBy,
+        startedAt: new Date()
+      });
+      return cycleId;
+    }
+
     const db = await this.db();
 
     const cycleNumberSql = params.fixedCycleNumber !== undefined
@@ -58,6 +78,15 @@ export class MonitoringCycleRepository {
   }
 
   async updateCycleStatus(cycleId: string, status: MonitoringCycleStatus, errorLog?: string): Promise<void> {
+    if (!isDatabaseModeEnabled()) {
+      const cycle = memoryCycles.get(cycleId);
+      if (cycle) {
+        cycle.status = status;
+        if (errorLog) cycle.errorLog = errorLog;
+      }
+      return;
+    }
+
     const db = await this.db();
 
     await db.execute(sql`
@@ -73,6 +102,14 @@ export class MonitoringCycleRepository {
   }
 
   async storeObservation(projectId: string, cycleId: string, observation: PreparedObservation): Promise<void> {
+    if (!isDatabaseModeEnabled()) {
+      if (!memoryObservations.has(cycleId)) {
+        memoryObservations.set(cycleId, []);
+      }
+      memoryObservations.get(cycleId)!.push({ ...observation, projectId, cycleId });
+      return;
+    }
+
     const db = await this.db();
 
     await db.execute(sql`
@@ -129,7 +166,35 @@ export class MonitoringCycleRepository {
     `);
   }
 
+  getMemoryObservationsByProject(projectId: string, observationType?: string): any[] {
+    const results: any[] = [];
+    for (const [cycleId, cycle] of memoryCycles) {
+      if (cycle.projectId !== projectId) continue;
+      const obs = memoryObservations.get(cycleId) ?? [];
+      for (const o of obs) {
+        if (!observationType || o.observationType === observationType) {
+          results.push(o);
+        }
+      }
+    }
+    results.sort((a, b) => new Date(a.observedAt).getTime() - new Date(b.observedAt).getTime());
+    return results;
+  }
+
+  getMemoryCyclesByProject(projectId: string): any[] {
+    const results: any[] = [];
+    for (const [, cycle] of memoryCycles) {
+      if (cycle.projectId === projectId) results.push(cycle);
+    }
+    results.sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
+    return results;
+  }
+
   async getDueProjects(limit = 50): Promise<Array<{ id: string; monitoringFrequency: string | null; nextMonitoringDue: Date | null; landBoundary: string | null }>> {
+    if (!isDatabaseModeEnabled()) {
+      return [];
+    }
+
     const db = await this.db();
 
     const result = await db.execute(sql`
@@ -157,6 +222,10 @@ export class MonitoringCycleRepository {
   }
 
   async scheduleNextMonitoring(projectId: string, frequency: string | null): Promise<void> {
+    if (!isDatabaseModeEnabled()) {
+      return;
+    }
+
     const db = await this.db();
     const interval = frequency === "biweekly" ? "14 days" : frequency === "quarterly" ? "90 days" : "30 days";
 

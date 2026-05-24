@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import multer from "multer";
 import { storage } from "./storage";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
-import { loginSchema, signupSchema, projectReviewSchema, creditPurchaseSchema, AUDIT_ACTION_TYPES, type Project, type Transaction } from "@shared/schema";
+import { loginSchema, signupSchema, projectReviewSchema, AUDIT_ACTION_TYPES, type Project } from "@shared/schema";
 import { generateToken, requireAuth, requireRole, type AuthRequest } from "./auth";
 import {
   computeTransactionId,
@@ -18,6 +18,8 @@ import { sha256 } from "js-sha256";
 import { calculateCarbonSequestration } from "./carbonCalculation";
 import { audit } from "./auditLog";
 import { parsePolygonFromLandBoundary } from "./gis/polygon-ingestion";
+import { validatePolygonGeometry } from "./gis/geometry-validation";
+import { gisEnrichmentService } from "./gis/gis-enrichment-service";
 import { ecologicalInitializationService } from "./ecology/ecological-initialization-service";
 import { monitoringOrchestratorService } from "./mrv/monitoring-orchestrator";
 import { verifierWorkflowService } from "./verifier/verifier-workflow-service";
@@ -29,6 +31,12 @@ import { getLivenessResult, getFullHealthResult, getOpsStatus } from "./observab
 import { appendAuditEvent, getRecentEvents, getEventStats, auditEventEmitter } from "./observability/audit-event-store";
 import { getPerformanceSummary } from "./observability/performance-profiler";
 import { runAssetCleanup } from "./observability/asset-retention";
+import { evidenceService } from "./evidence/evidenceService";
+import { evidenceReportBuilderService } from "./reports/evidence-report-builder";
+import { reportReviewService } from "./reports/report-review-service";
+import { reportReleaseService } from "./reports/report-release-service";
+import { organizationReleaseService } from "./reports/organization-release-service";
+import { evidenceExportService } from "./gee/evidence-export-service";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 
@@ -48,7 +56,10 @@ function asyncHandler(
 }
 
 // ─── Configure multer ─────────────────────────────────────────────────────────
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB hard cap
+});
 
 // ─── Account Lockout Store (Task 1.1) ─────────────────────────────────────────
 // In-memory store: email → { count, lockedUntil }
@@ -130,7 +141,7 @@ class SimpleCache {
 }
 
 const cache = new SimpleCache();
-const CACHE_TTL_MARKETPLACE = 60 * 1000;  // 60 seconds
+const CACHE_TTL_REGISTRY = 60 * 1000;  // 60 seconds
 const CACHE_TTL_STATS = 5 * 60 * 1000;    // 5 minutes
 const PROJECT_SUBMIT_INIT_TIMEOUT_MS = 12_000;
 const PROJECT_SUBMIT_DB_TIMEOUT_MS = 10_000;
@@ -170,7 +181,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/health", async (_req, res) => {
     try {
       // Verify DB connectivity by running a lightweight query
-      await storage.getAllBlocks();
+      await storage.getAllUsers();
       return res.json({
         status: "ok",
         db: "connected",
@@ -353,7 +364,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { role } = req.body;
 
       // Validate role
-      const allowedRoles = ['admin', 'verifier', 'contributor', 'buyer'];
+      const allowedRoles = ['admin', 'verifier', 'contributor'];
       if (!role || !allowedRoles.includes(role)) {
         return res.status(400).json({
           error: `Invalid role. Allowed roles: ${allowedRoles.join(', ')}`
@@ -414,8 +425,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const totalCO2Captured = projects
         .filter(p => p.status === "verified")
         .reduce((sum, p) => sum + p.co2Captured, 0);
+      const totalAreaHa = projects.reduce((sum, p) => sum + Number(p.area || 0), 0);
 
-      const result = { totalProjects, verifiedProjects, totalCO2Captured };
+      const result = { totalProjects, verifiedProjects, totalCO2Captured, totalAreaHa };
       cache.set(CACHE_KEY, result, CACHE_TTL_STATS);
       return res.json(result);
     } catch (error: any) {
@@ -473,24 +485,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
         fileField: submissionAttachment?.fieldname ?? null,
       });
 
-      // Fast path parse-only guard. Heavy validation/metrics/overlap is deferred.
+      // Parse polygon and compute real GIS metrics immediately.
+      let parsedPolygon: ReturnType<typeof parsePolygonFromLandBoundary>;
       try {
-        const parsedPolygon = parsePolygonFromLandBoundary(parsedSubmission.landBoundary);
-        console.log("[ProjectSubmit] polygon parsed", {
+        parsedPolygon = parsePolygonFromLandBoundary(parsedSubmission.landBoundary);
+        console.log("[ProjectSubmit] [GIS] polygon parsed", {
           points: parsedPolygon.polygon.coordinates?.[0]?.length ?? 0,
-          minimalMode: PROJECT_SUBMIT_MINIMAL_MODE,
         });
       } catch (e) {
         console.error("[ProjectSubmit] polygon parse failed:", e);
         return res.status(400).json({ error: "Invalid polygon boundary format." });
       }
 
-      const calculatedArea =
-        typeof parsedSubmission.area === "number" && Number.isFinite(parsedSubmission.area)
-          ? parsedSubmission.area
-          : 1;
-      const fallbackLocation = "PENDING_GEO_ENRICHMENT";
-      const location = parsedSubmission.location?.trim() ? parsedSubmission.location.trim() : fallbackLocation;
+      // Synchronous GIS Geometry validation gate
+      const validation = validatePolygonGeometry(parsedPolygon.polygon);
+      if (!validation.valid) {
+        console.warn("[ProjectSubmit] geometry validation failed:", validation.errors);
+        return res.status(400).json({
+          error: `Polygon validation failed: ${validation.errors.join(" ")}`
+        });
+      }
+
+      // Compute real spatial metrics synchronously via turf (no network).
+      const spatialMetrics = gisEnrichmentService.computeMetrics(parsedPolygon.polygon);
+      const calculatedArea = spatialMetrics.areaHectares;
+      console.log("[ProjectSubmit] [GIS] computed metrics", {
+        areaHectares: spatialMetrics.areaHectares,
+        perimeterKm: spatialMetrics.perimeterKm,
+        centroid: spatialMetrics.centroid,
+      });
+
+      // Location: use user-supplied value if given, otherwise coordinate placeholder
+      // (full reverse-geocoding runs in background after response).
+      const coordinateFallback = `${spatialMetrics.centroid.lat.toFixed(4)}°, ${spatialMetrics.centroid.lng.toFixed(4)}°`;
+      const location = parsedSubmission.location?.trim() ? parsedSubmission.location.trim() : coordinateFallback;
       const ecosystemType = parsedSubmission.ecosystemType ?? "Other";
       const monitoringFrequency = parsedSubmission.monitoringFrequency ?? "monthly";
 
@@ -662,6 +690,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
               }
             }
 
+            // ── GIS Enrichment: persist real spatial metrics + geocoded location ──
+            try {
+              console.log("[ProjectSubmit:BG] [GIS] starting full enrichment for project", project.id);
+              const enrichment = await gisEnrichmentService.enrichPolygon(parsedPolygon.polygon);
+              await storage.updateProject(project.id, {
+                area: enrichment.areaHectares,
+                areaHectares: enrichment.areaHectares,
+                perimeterKm: enrichment.perimeterKm,
+                centroid: JSON.stringify({ lat: enrichment.centroid.lat, lng: enrichment.centroid.lng }),
+                bbox: JSON.stringify(enrichment.bbox),
+                location: enrichment.location,
+                country: enrichment.country,
+                adminRegion: enrichment.adminRegion,
+              });
+              console.log("[ProjectSubmit:BG] [GIS] enrichment persisted", {
+                projectId: project.id,
+                areaHectares: enrichment.areaHectares,
+                location: enrichment.location,
+                country: enrichment.country,
+              });
+            } catch (gisErr) {
+              console.warn("[ProjectSubmit:BG] [GIS] enrichment failed (non-blocking):", (gisErr as Error)?.message ?? gisErr);
+            }
+
             try {
               const mrvStatusStartedAt = Date.now();
               console.log("[ProjectSubmit:BG] updateProjectMrvStatus started", { projectId: project.id });
@@ -814,7 +866,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/projects/:id/assign", async (req, res) => {
+  app.put("/api/projects/:id/assign", requireAuth, requireRole('verifier', 'admin'), async (req: AuthRequest, res) => {
     try {
       const { id } = req.params;
       const { verifierId } = req.body;
@@ -827,7 +879,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Audit: verifier assigned to project
       await audit({
-        userId: null, // Admin action — no auth middleware on this route currently
+        userId: req.user?.id ?? null,
         actionType: AUDIT_ACTION_TYPES.VERIFIER_ASSIGNED,
         entityType: "project",
         entityId: id,
@@ -861,12 +913,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ...req.body,
       });
 
-      // Day 4: Check if minting is enabled before approving
+      // Day 4: Check if verification is enabled before approving
       if (action === "approve") {
-        const mintingEnabled = await storage.getMintingStatus();
+        const mintingEnabled = true;
         if (!mintingEnabled) {
           return res.status(403).json({
-            error: "Minting temporarily disabled by admin. Approval not allowed at this time.",
+            error: "Verification temporarily disabled by admin. Approval not allowed at this time.",
             mintingEnabled: false
           });
         }
@@ -961,77 +1013,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const timestamp = new Date();
-      const txId = computeTransactionId({
-        projectId: project.id,
-        userId: project.userId,
-        credits: project.co2Captured,
-        timestamp,
-      });
-
-      const proofHash = computeProofHash(project.proofFileUrl || '');
-
-      const transaction = await storage.createTransaction({
-        txId,
-        from: 'system',
-        to: project.userId,
-        credits: project.co2Captured,
-        projectId: project.id,
-        timestamp,
-        proofHash,
-        blockId: null,
-        status: 'Completed',
-        type: 'Mint',
-        buyerId: null,
-        contributorId: project.userId,
-      });
-
-      const pendingTransactions = await storage.getAllTransactions();
-      const unblocked = pendingTransactions.filter(tx => !tx.blockId);
-
-      if (unblocked.length >= 1) {
-        const lastBlock = await storage.getLastBlock();
-        const blockIndex = lastBlock ? lastBlock.index + 1 : 0;
-        const previousHash = lastBlock ? lastBlock.blockHash : '0000000000000000';
-
-        const txIds = unblocked.map(tx => tx.txId);
-        const merkleRoot = computeMerkleRoot(txIds);
-
-        const blockTimestamp = new Date();
-        const { hash: blockHash, input: blockHashInput } = computeBlockHash({
-          index: blockIndex,
-          timestamp: blockTimestamp,
-          merkleRoot,
-          previousHash,
-          transactionCount: unblocked.length,
-        });
-
-        const validatorSignature = generateValidatorSignature(blockHash, project.verifierId || 'system');
-
-        const block = await storage.createBlock({
-          index: blockIndex,
-          timestamp: blockTimestamp,
-          merkleRoot,
-          previousHash,
-          blockHash,
-          blockHashInput,
-          validatorSignature,
-          transactionCount: unblocked.length,
-        });
-
-        for (const tx of unblocked) {
-          await storage.updateTransaction(tx.id, { blockId: block.id });
-        }
-      }
-
       await storage.updateProject(id, {
         status: "verified",
         creditsEarned: project.lifetimeCO2,
         verifierId: req.user?.id,
       });
 
-      // Invalidate marketplace cache so buyers see the newly verified project
-      cache.invalidate("marketplace:verified-projects");
+      // Invalidate stats cache so verifiers see the newly verified project
       cache.invalidate("stats:global");
 
       // Audit: project approved
@@ -1044,11 +1032,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           projectName: project.name,
           contributorId: project.userId,
           creditsIssued: project.lifetimeCO2,
-          transactionId: transaction.txId,
         },
       });
 
-      return res.json({ success: true, transaction });
+      return res.json({ success: true, message: "Project verified successfully" });
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
     }
@@ -1063,21 +1050,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Verified project not found" });
       }
 
-      const transactions = await storage.getAllTransactions();
-      const tx = transactions.find(t => t.projectId === id);
-
-      const blocks = await storage.getAllBlocks();
-      const block = tx && tx.blockId ? blocks.find(b => b.id === tx.blockId) : undefined;
-
       const certificate = {
         projectName: project.name,
         projectDescription: project.description,
         co2Captured: project.co2Captured,
         status: project.status,
         submittedAt: project.submittedAt,
-        transactionId: tx?.txId || "N/A",
-        blockHash: block?.blockHash || "N/A",
-        blockIndex: block?.index,
         issuedAt: new Date().toISOString(),
         certificateId: `BC-${project.id}`,
       };
@@ -1093,7 +1071,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
           certificateId: certificate.certificateId,
           projectName: project.name,
           co2Captured: project.co2Captured,
-          transactionId: certificate.transactionId,
         },
       });
 
@@ -1103,74 +1080,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // ─── PUBLIC CERTIFICATE VERIFICATION ENDPOINT (Task 1.5) ───────────────────────
-  app.get("/verify/:certificateId", async (req, res) => {
-    try {
-      const { certificateId } = req.params;
 
-      // Parse certificate ID (format: BCL-YYYY-XXXXXX)
-      const certIdMatch = certificateId.match(/^BCL-(\d{4})-(\d+)$/);
-      if (!certIdMatch) {
-        return res.status(400).json({
-          error: "Invalid certificate ID format",
-          status: "Invalid"
-        });
-      }
-
-      const year = parseInt(certIdMatch[1], 10);
-      const sequence = parseInt(certIdMatch[2], 10);
-
-      // Find credit transaction by reconstructing the ID from sequence
-      // The certificate ID format is BCL-{year}-{sequence} where sequence is derived from purchase.id
-      // We need to find the purchase by matching the sequence
-      const allTransactions = await storage.getAllCreditTransactions();
-
-      let matchingTx: any = null;
-      for (const tx of allTransactions) {
-        const txSeq = String(tx.id).slice(-6).padStart(6, '0');
-        if (txSeq === certIdMatch[2]) {
-          matchingTx = tx;
-          break;
-        }
-      }
-
-      if (!matchingTx) {
-        return res.status(404).json({
-          error: "Certificate not found",
-          status: "Not Found"
-        });
-      }
-
-      // Get related data
-      const buyer = await storage.getUser(matchingTx.buyerId);
-      const contributor = await storage.getUser(matchingTx.contributorId);
-      const project = await storage.getProject(matchingTx.projectId);
-
-      if (!buyer || !project) {
-        return res.status(404).json({
-          error: "Certificate data not found",
-          status: "Not Found"
-        });
-      }
-
-      // Determine status based on certificateStatus field
-      const status = matchingTx.certificateStatus === 'revoked' ? 'REVOKED' : 'Valid';
-
-      return res.json({
-        certificateId: `BCL-${year}-${certIdMatch[2]}`,
-        status,
-        projectName: project.name,
-        buyerName: buyer.name,
-        creditsPurchased: matchingTx.credits,
-        issueDate: matchingTx.timestamp,
-        projectLocation: project.location,
-        ecosystemType: project.ecosystemType,
-        transactionId: matchingTx.id,
-      });
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
   // ─── PAGINATION HELPERS ───────────────────────────────────────────────────────
   const DEFAULT_LIMIT = 20;
@@ -1194,159 +1104,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     };
   }
 
-  app.get("/api/transactions", async (req, res) => {
-    try {
-      const { limit, offset } = parsePaginationParams(req);
-      const allTransactions = await storage.getAllTransactions();
-      const total = allTransactions.length;
-      
-      // Sort by timestamp descending (newest first)
-      const sorted = [...allTransactions].sort((a, b) => 
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      );
-      
-      const paginatedTransactions = sorted.slice(offset, offset + limit);
-      
-      return res.json({
-        data: paginatedTransactions,
-        pagination: getPaginationMeta(total, limit, offset),
-      });
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
-  app.get("/api/transactions/my", requireAuth, async (req: AuthRequest, res) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({ error: "Authentication required" });
-      }
-      const transactions = await storage.getTransactionsByUserId(req.user.id);
-      return res.json(transactions);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/blocks", async (req, res) => {
-    try {
-      const { limit, offset } = parsePaginationParams(req);
-      const allBlocks = await storage.getAllBlocks();
-      const total = allBlocks.length;
-      
-      // Sort by index descending (newest first)
-      const sorted = [...allBlocks].sort((a, b) => b.index - a.index);
-      
-      const paginatedBlocks = sorted.slice(offset, offset + limit);
-      
-      return res.json({
-        data: paginatedBlocks,
-        pagination: getPaginationMeta(total, limit, offset),
-      });
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/blockchain/export", async (_req, res) => {
-    try {
-      const blocks = await storage.getAllBlocks();
-      const transactions = await storage.getAllTransactions();
-      const projects = await storage.getAllProjects();
-
-      // ── Real Blockchain Integrity Validation (Task 5.1) ──────────────────
-      // Validate the entire chain by recomputing each block's hash from its
-      // stored blockHashInput and verifying the previousHash linkage.
-      let integrityStatus: "verified" | "tampered" = "verified";
-      const integrityErrors: string[] = [];
-
-      const sortedBlocks = [...blocks].sort((a, b) => a.index - b.index);
-
-      for (let i = 0; i < sortedBlocks.length; i++) {
-        const block = sortedBlocks[i];
-
-        // 1. Recompute hash from stored input and compare
-        const recomputedHash = sha256(block.blockHashInput);
-        if (recomputedHash !== block.blockHash) {
-          integrityStatus = "tampered";
-          integrityErrors.push(
-            `Block #${block.index}: hash mismatch. Expected ${recomputedHash}, got ${block.blockHash}`
-          );
-        }
-
-        // 2. Verify previousHash linkage (skip genesis block)
-        if (i > 0) {
-          const prevBlock = sortedBlocks[i - 1];
-          if (block.previousHash !== prevBlock.blockHash) {
-            integrityStatus = "tampered";
-            integrityErrors.push(
-              `Block #${block.index}: previousHash does not match Block #${prevBlock.index} hash`
-            );
-          }
-        }
-      }
-
-      const exportData = {
-        exportedAt: new Date().toISOString(),
-        totalBlocks: blocks.length,
-        totalTransactions: transactions.length,
-        totalProjects: projects.length,
-        blocks: sortedBlocks.map(block => ({
-          ...block,
-          transactions: transactions.filter(tx => tx.blockId === block.id),
-        })),
-        integrity: integrityStatus,
-        integrityErrors: integrityErrors.length > 0 ? integrityErrors : undefined,
-      };
-
-      return res.json(exportData);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  // ── Blockchain Integrity Check Endpoint (Task 5.1) ──────────────────────────
-  app.get("/api/blockchain/integrity", async (_req, res) => {
-    try {
-      const blocks = await storage.getAllBlocks();
-      const sortedBlocks = [...blocks].sort((a, b) => a.index - b.index);
-
-      let status: "verified" | "tampered" = "verified";
-      const errors: string[] = [];
-
-      for (let i = 0; i < sortedBlocks.length; i++) {
-        const block = sortedBlocks[i];
-
-        const recomputedHash = sha256(block.blockHashInput);
-        if (recomputedHash !== block.blockHash) {
-          status = "tampered";
-          errors.push(`Block #${block.index}: hash mismatch`);
-        }
-
-        if (i > 0) {
-          const prevBlock = sortedBlocks[i - 1];
-          if (block.previousHash !== prevBlock.blockHash) {
-            status = "tampered";
-            errors.push(`Block #${block.index}: broken chain link`);
-          }
-        }
-      }
-
-      return res.json({
-        status,
-        totalBlocks: sortedBlocks.length,
-        checkedAt: new Date().toISOString(),
-        errors: errors.length > 0 ? errors : undefined,
-      });
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
   // VERIFIER DASHBOARD STATUS (Improved Performance & Stats)
   app.get("/api/verifier/status", requireAuth, requireRole('verifier', 'admin'), async (req: AuthRequest, res) => {
     try {
-      const mintingEnabled = await storage.getMintingStatus();
+      const mintingEnabled = true;
 
       // Get verified and rejected projects by this verifier
       const myReviews = await storage.getVerifiedProjectsByVerifierId(req.user!.id);
@@ -1406,176 +1169,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // MARKETPLACE ROUTES - Protected (Buyer role)
-  app.get("/api/projects/marketplace", requireAuth, requireRole("buyer"), async (_req: AuthRequest, res) => {
-    try {
-      // ── Cached marketplace listing (Task 7.3) ─────────────────────────────
-      const CACHE_KEY = "marketplace:verified-projects";
-      const cached = cache.get<object[]>(CACHE_KEY);
-      if (cached) return res.json(cached);
 
-      let projects = await storage.getProjectsByStatus("verified");
-      projects = projects.filter(p => (p as any).isListed !== false);
-      cache.set(CACHE_KEY, projects, CACHE_TTL_MARKETPLACE);
-      return res.json(projects);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  // BUYER FILTER ROUTE - Filter contributors by credits and plantation type
-  app.get("/api/buyer/filter", requireAuth, requireRole('buyer'), async (req: AuthRequest, res) => {
-    try {
-      const { credits_min, credits_max, plantation_type } = req.query;
-
-      // Get all verified and listed projects
-      let projects = (await storage.getProjectsByStatus('verified')).filter(p => (p as any).isListed !== false);
-
-      // Apply filters
-      if (credits_min) {
-        const min = parseFloat(credits_min as string);
-        projects = projects.filter(p => (p.creditsEarned || 0) >= min);
-      }
-
-      if (credits_max) {
-        const max = parseFloat(credits_max as string);
-        projects = projects.filter(p => (p.creditsEarned || 0) <= max);
-      }
-
-      if (plantation_type) {
-        projects = projects.filter(p => p.plantationType === plantation_type);
-      }
-
-      // Sort by credits_earned DESC (highest first)
-      projects.sort((a, b) => (b.creditsEarned || 0) - (a.creditsEarned || 0));
-
-      // Return formatted response with requested fields
-      const response = projects.map(p => ({
-        id: p.id,
-        name: p.name,
-        location: p.location,
-        area_ha: p.area,
-        plantation_type: p.plantationType,
-        credits_earned: p.creditsEarned,
-        carbon_avoided_tpy: p.annualCO2,
-      }));
-
-      return res.json(response);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  // CREDIT PURCHASE ROUTES
-  app.post("/api/credits/purchase", requireAuth, requireRole('buyer'), async (req: AuthRequest, res) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({ error: "Authentication required" });
-      }
-
-      const validated = creditPurchaseSchema.parse(req.body);
-      const { contributorId, projectId, credits, idempotencyKey } = validated;
-
-      // Atomically purchase credits - this updates buyer, contributor, and project balances
-      const result = await storage.purchaseCredits(
-        req.user.id,
-        contributorId,
-        projectId,
-        credits,
-        validated.amount || 0,
-        idempotencyKey
-      );
-
-      console.log(`[REWARD_DEBUG] Purchase successful. Buyer points: ${result.buyer.rewardPoints}, Contributor points: ${result.contributor.rewardPoints}`);
-
-      // Invalidate marketplace cache — project's available credits have changed
-      cache.invalidate("marketplace:verified-projects");
-
-      // Audit: credits purchased and retired
-      await audit({
-        userId: req.user.id,
-        actionType: AUDIT_ACTION_TYPES.CREDITS_PURCHASED,
-        entityType: "credit_transaction",
-        entityId: result.transaction.id,
-        metadata: {
-          buyerId: req.user.id,
-          contributorId,
-          projectId,
-          credits,
-          projectName: result.project.name,
-        },
-      });
-
-      return res.json({
-        message: "Purchase successful",
-        buyer: { ...result.buyer, password: undefined },
-        project: result.project,
-        transaction: result.transaction,
-      });
-    } catch (error: any) {
-      return res.status(400).json({ error: error.message });
-    }
-  });
-
-  // Get buyer's purchase history
-  app.get("/api/credits/purchases", requireAuth, requireRole('buyer'), async (req: AuthRequest, res) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({ error: "Authentication required" });
-      }
-
-      const transactions = await storage.getCreditTransactionsByBuyerId(req.user.id);
-
-      // Enrich transactions with contributor and project details for certificate generation
-      const enriched = await Promise.all(
-        transactions.map(async (tx) => {
-          const contributor = await storage.getUser(tx.contributorId);
-          const project = await storage.getProject(tx.projectId);
-          return {
-            ...tx,
-            contributorName: contributor?.name || 'Unknown',
-            projectName: project?.name || 'Unknown',
-            projectLocation: project?.location || 'Unknown Location',
-            ecosystemType: project?.ecosystemType || 'Blue Carbon',
-            projectArea: project?.area || 0,
-            annualCO2: project?.annualCO2 || 0,
-          };
-        })
-      );
-
-      return res.json(enriched);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  // Get contributor's sales history
-  app.get("/api/credits/sales", requireAuth, requireRole('contributor'), async (req: AuthRequest, res) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({ error: "Authentication required" });
-      }
-
-      const transactions = await storage.getCreditTransactionsByContributorId(req.user.id);
-
-      // Enrich transactions with buyer and project details
-      const enriched = await Promise.all(
-        transactions.map(async (tx) => {
-          const buyer = await storage.getUser(tx.buyerId);
-          const project = await storage.getProject(tx.projectId);
-          return {
-            ...tx,
-            buyerName: buyer?.name || 'Unknown',
-            projectName: project?.name || 'Unknown',
-          };
-        })
-      );
-
-      return res.json(enriched);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
   // OBJECT STORAGE ROUTES
   app.post("/api/objects/upload", async (req, res) => {
@@ -1637,15 +1231,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const [
         allUsers,
         allProjects,
-        allTransactions,
-        allBlocks,
-        allCreditTransactions,
       ] = await Promise.all([
         storage.getAllUsers(),
         storage.getAllProjects(),
-        storage.getAllTransactions(),
-        storage.getAllBlocks(),
-        storage.getAllCreditTransactions(),
       ]);
 
       // Remove sensitive data (passwords) from users
@@ -1675,17 +1263,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         counts: {
           users: sanitizedUsers.length,
           projects: allProjects.length,
-          transactions: allTransactions.length,
-          blocks: allBlocks.length,
-          creditTransactions: allCreditTransactions.length,
           auditLogs: auditLogsData.length,
         },
         data: {
           users: sanitizedUsers,
           projects: allProjects,
-          transactions: allTransactions,
-          blocks: allBlocks,
-          creditTransactions: allCreditTransactions,
           auditLogs: auditLogsData,
         },
       };
@@ -1716,121 +1298,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // ─── CERTIFICATE REVOCATION ENDPOINT (Task 3.1) ─────────────────────────────────────
-  // Admin-only endpoint to revoke a certificate. This marks the certificate as revoked
-  // in the database without affecting blockchain records or purchase transactions.
-  app.post("/api/admin/certificates/:id/revoke", requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-    try {
-      if (!req.user) {
-        return res.status(401).json({ error: "Authentication required" });
-      }
-
-      const { id } = req.params;
-      const { reason } = req.body;
-
-      // Find the credit transaction
-      const transaction = await storage.getCreditTransaction(id);
-      if (!transaction) {
-        return res.status(404).json({ error: "Certificate not found" });
-      }
-
-      // Check if already revoked
-      if (transaction.certificateStatus === 'revoked') {
-        return res.status(400).json({ error: "Certificate is already revoked" });
-      }
-
-      // Update the certificate status
-      await storage.updateCreditTransaction(id, { certificateStatus: 'revoked' });
-
-      // Audit log the revocation
-      await audit({
-        userId: req.user.id,
-        actionType: AUDIT_ACTION_TYPES.CERTIFICATE_REVOKED,
-        entityType: 'creditTransaction',
-        entityId: id,
-        metadata: {
-          reason: reason || 'No reason provided',
-          previousStatus: transaction.certificateStatus,
-          newStatus: 'revoked',
-        },
-      });
-
-      return res.json({
-        success: true,
-        message: "Certificate revoked successfully",
-        certificateId: id,
-        status: "revoked",
-      });
-    } catch (error: any) {
-      console.error("Certificate revocation failed:", error);
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
   // ─── ADMIN GOVERNANCE & LEDGER ROUTES (New Upgrade) ───────────────────────────
-
-  app.get("/api/admin/top-buyers", requireAuth, requireRole('admin'), async (_req, res) => {
-    try {
-      const topBuyers = await storage.getTopBuyers();
-      return res.json(topBuyers);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
   app.get("/api/admin/top-contributors", requireAuth, requireRole('admin'), async (_req, res) => {
     try {
       const topContributors = await storage.getTopContributors();
       return res.json(topContributors);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  // GET /api/admin/ledger - Add audit logging for security tracking
-  app.get("/api/admin/ledger", requireAuth, requireRole('admin'), async (req: AuthRequest, _res) => {
-    try {
-      // Log ledger access for security audit trail
-      await audit({
-        userId: req.user!.id,
-        actionType: "VIEW_LEDGER" as any,
-        entityType: "system",
-        entityId: "ledger",
-        metadata: { timestamp: new Date().toISOString() },
-      });
-      const ledger = await storage.getAdminLedger();
-      return _res.json(ledger);
-    } catch (error: any) {
-      return _res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/admin/minting-status", requireAuth, requireRole('admin'), async (_req, res) => {
-    try {
-      const enabled = await storage.getMintingStatus();
-      return res.json({ enabled });
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.patch("/api/admin/minting-status", requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-    try {
-      const { enabled } = req.body;
-      if (typeof enabled !== 'boolean') {
-        return res.status(400).json({ error: "enabled must be a boolean" });
-      }
-      await storage.setMintingStatus(enabled);
-
-      await audit({
-        userId: req.user!.id,
-        actionType: "MINTING_STATUS_CHANGED" as any,
-        entityType: "system",
-        entityId: "global",
-        metadata: { enabled },
-      });
-
-      return res.json({ success: true, enabled });
     } catch (error: any) {
       return res.status(500).json({ error: error.message });
     }
@@ -1853,13 +1326,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       await audit({
         userId: req.user!.id,
-        actionType: "PROJECT_REMOVED_FROM_MARKETPLACE" as any,
+        actionType: "PROJECT_REMOVED_FROM_EXPLORER" as any,
         entityType: "project",
         entityId: id,
         metadata: { projectName: project.name },
       });
 
-      return res.json({ success: true, message: "Project removed from marketplace" });
+      return res.json({ success: true, message: "Project removed from explorer" });
     } catch (error: any) {
       return res.status(500).json({ error: error.message });
     }
@@ -1909,46 +1382,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // POST /api/admin/rollback - Add strict type validation
-  app.post("/api/admin/rollback", requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-    try {
-      const { targetId, type, reason } = req.body;
-      if (!targetId || !type || !reason) {
-        return res.status(400).json({ error: "Missing required fields" });
-      }
 
-      // Strict rollback type validation - only allow mint, buy, sell, verify, listing
-      const allowedTypes = ["mint", "buy", "sell", "verify", "listing"];
-      if (!allowedTypes.includes(type.toLowerCase())) {
-        return res.status(400).json({ error: "Invalid rollback type. Allowed values: mint, buy, sell, verify, listing" });
-      }
-
-      await storage.rollbackAction({
-        adminId: req.user!.id,
-        targetId,
-        type: type.toLowerCase(),
-        reason
-      });
-
-      await audit({
-        userId: req.user!.id,
-        actionType: "ROLLBACK_PERFORMED" as any,
-        entityType: type, // Transaction, Project, etc.
-        entityId: targetId,
-        metadata: { reason, type },
-      });
-
-      return res.json({ success: true, message: "Rollback recorded and action performed" });
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
   // ─── MRV SYSTEM ROUTES (Queue-backed orchestration) ─────────────────────────
 
-  app.post("/api/mrv/trigger", requireAuth, async (req: AuthRequest, res) => {
+  app.post("/api/mrv/trigger", requireAuth, requireRole("verifier", "admin"), async (req: AuthRequest, res) => {
     try {
-      console.log("MRV trigger hit");
+      console.log(`[MRV Trigger] Received for project ${req.body.projectId}`);
 
       const { projectId } = req.body;
 
@@ -1985,7 +1425,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/mrv/cancel", requireAuth, async (req: AuthRequest, res) => {
+  app.post("/api/mrv/cancel", requireAuth, requireRole("verifier", "admin"), async (req: AuthRequest, res) => {
     try {
       const { projectId } = req.body;
       if (!projectId) return res.status(400).json({ error: "Missing projectId" });
@@ -2350,6 +1790,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/projects/:id/reports", requireAuth, requireRole("verifier", "admin"), async (req, res) => {
     try {
       const reports = await reportFoundationService.listReports(req.params.id);
+      console.log(`[REPORT] listReports projectId=${req.params.id} count=${reports.length}`);
       return res.json(reports);
     } catch (error: any) {
       return res.status(500).json({ error: error.message });
@@ -2359,63 +1800,87 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/projects/:id/reports/generate", requireAuth, requireRole("verifier", "admin"), async (req, res) => {
     try {
       const reportType = (req.body.reportType || "MONITORING_PERIODIC") as FoundationReportType;
+      console.log(`[REPORT] generate projectId=${req.params.id} type=${reportType}`);
       const generated = await reportFoundationService.generateReport(req.params.id, reportType);
+      console.log(`[REPORT] generated id=${generated.id} html=${generated.filePathHtml}`);
       return res.json(generated);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
     }
   });
 
-  app.get("/api/mrv/report/:projectId", async (req, res) => {
+  // View latest HTML report inline (no auth — suitable for browser tab open)
+  app.get("/api/projects/:id/reports/latest-view", async (req, res) => {
     try {
-      const { projectId } = req.params;
-      const project = await storage.getProject(projectId);
-      if (!project) return res.status(404).json({ error: "Not found" });
-
-      const score = await storage.getMrvScore(projectId);
-      const measurements = await storage.getNdviMeasurements(projectId);
-      const latestNdvi = measurements.length > 0 ? measurements[measurements.length - 1] : null;
-
-      // Dynamic import to avoid esbuild issues with browser-focused packages
-      const { jsPDF } = await import("jspdf");
-      const doc = new jsPDF();
-      
-      doc.setFontSize(22);
-      doc.text("BlueCarbon MRV Report", 20, 20);
-      
-      doc.setFontSize(12);
-      doc.text(`Project Name: ${project.name}`, 20, 40);
-      doc.text(`Project ID: ${project.id}`, 20, 50);
-      doc.text(`Location: ${project.location}`, 20, 60);
-      doc.text(`Ecosystem: ${project.ecosystemType}`, 20, 70);
-      doc.text(`Area: ${project.area} hectares`, 20, 80);
-      
-      doc.setFontSize(16);
-      doc.text("Vegetation Analysis (NDVI)", 20, 100);
-      doc.setFontSize(12);
-      doc.text(`Current NDVI: ${latestNdvi?.ndviMean?.toFixed(4) || 'N/A'}`, 20, 110);
-      doc.text(`Baseline NDVI: ${score?.baselineNdvi?.toFixed(4) || 'N/A'}`, 20, 120);
-      
-      if (score) {
-        doc.text(`Variance (Delta %): ${score.ndviDeltaPct?.toFixed(2)}%`, 20, 130);
-        doc.setFontSize(16);
-        doc.text("Carbon Trust Score", 20, 150);
-        doc.setFontSize(14);
-        doc.text(`Score: ${score.trustScore} / 100`, 20, 160);
-        doc.text(`Confidence Level: ${score.confidence}`, 20, 170);
+      const htmlPath = await reportFoundationService.getLatestHtmlPath(req.params.id);
+      console.log(`[VIEWER] latest-view projectId=${req.params.id} path=${htmlPath ?? "none"}`);
+      if (!htmlPath) {
+        return res.status(404).send("<h2>No report found for this project. Generate a report first.</h2>");
       }
+      const fs = await import("fs");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return fs.createReadStream(htmlPath).pipe(res);
+    } catch (error: any) {
+      return res.status(500).send(`<h2>Error loading report: ${error.message}</h2>`);
+    }
+  });
 
-      doc.setFontSize(10);
-      doc.text(`Generated on: ${new Date().toISOString()}`, 20, 280);
+  // View a specific report HTML inline by ID (no auth — browser-navigable)
+  app.get("/api/projects/:id/reports/:reportId/view", async (req, res) => {
+    try {
+      const reports = await reportFoundationService.listReports(req.params.id);
+      const report = reports.find((r: any) => r.id === req.params.reportId);
+      console.log(`[VIEWER] view reportId=${req.params.reportId} found=${!!report}`);
+      if (!report) {
+        return res.status(404).send("<h2>Report not found.</h2>");
+      }
+      const fs = await import("fs");
+      const htmlPath = report.filePathHtml;
+      if (htmlPath && fs.existsSync(htmlPath)) {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        return fs.createReadStream(htmlPath).pipe(res);
+      }
+      return res.status(404).send("<h2>Report file not found on disk.</h2>");
+    } catch (error: any) {
+      return res.status(500).send(`<h2>Error loading report: ${error.message}</h2>`);
+    }
+  });
 
-      const pdfBuffer = Buffer.from(doc.output('arraybuffer'));
+  // Download a specific report by ID (PDF if rendered, else HTML fallback)
+  app.get("/api/projects/:id/reports/:reportId/download", requireAuth, requireRole("verifier", "admin"), async (req, res) => {
+    try {
+      const reports = await reportFoundationService.listReports(req.params.id);
+      const report = reports.find((r: any) => r.id === req.params.reportId);
+      console.log(`[DOWNLOAD] reportId=${req.params.reportId} found=${!!report}`);
+      if (!report) return res.status(404).json({ error: "Report not found" });
 
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename=mrv_report_${projectId}.pdf`);
-      return res.send(pdfBuffer);
-    } catch (err: any) {
-      console.error("PDF generation error:", err);
-      return res.status(500).json({ error: err.message });
+      const fs = await import("fs");
+      const pdfPath = report.filePathPdf;
+      if (pdfPath && fs.existsSync(pdfPath)) {
+        // Verify it's a real PDF (not the Puppeteer-unavailable placeholder)
+        const fd = fs.openSync(pdfPath, "r");
+        const header = Buffer.alloc(4);
+        fs.readSync(fd, header, 0, 4, 0);
+        fs.closeSync(fd);
+        if (header.toString() === "%PDF") {
+          console.log(`[DOWNLOAD] serving PDF path=${pdfPath}`);
+          res.setHeader("Content-Type", "application/pdf");
+          res.setHeader("Content-Disposition", `attachment; filename=report_${req.params.reportId}.pdf`);
+          return fs.createReadStream(pdfPath).pipe(res);
+        }
+      }
+      const htmlPath = report.filePathHtml;
+      if (htmlPath && fs.existsSync(htmlPath)) {
+        console.log(`[DOWNLOAD] serving HTML fallback path=${htmlPath}`);
+        res.setHeader("Content-Type", "text/html");
+        res.setHeader("Content-Disposition", `attachment; filename=report_${req.params.reportId}.html`);
+        return fs.createReadStream(htmlPath).pipe(res);
+      }
+      // Fallback: generate on-the-fly via legacy PDF endpoint
+      console.log(`[DOWNLOAD] no file on disk — redirecting to legacy endpoint`);
+      return res.redirect(`/api/mrv/report/${req.params.id}`);
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message });
     }
   });
 
@@ -2434,7 +1899,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const doc = new jsPDF();
       
       doc.setFontSize(22);
-      doc.text("BlueCarbon MRV Report", 20, 20);
+      doc.text("NEVARA MRV Report", 20, 20);
       
       doc.setFontSize(12);
       doc.text(`Project Name: ${project.name}`, 20, 40);
@@ -2452,7 +1917,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (score) {
         doc.text(`Variance (Delta %): ${score.ndviDeltaPct?.toFixed(2)}%`, 20, 130);
         doc.setFontSize(16);
-        doc.text("Carbon Trust Score", 20, 150);
+        doc.text("Ecosystem Trust Score", 20, 150);
         doc.setFontSize(14);
         doc.text(`Score: ${score.trustScore} / 100`, 20, 160);
         doc.text(`Confidence Level: ${score.confidence}`, 20, 170);
@@ -2463,11 +1928,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const pdfBuffer = Buffer.from(doc.output('arraybuffer'));
 
+      console.log(`[MRV] [REPORT] [Report Generated] Successfully generated PDF report for project ${projectId}`);
+
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename=mrv_report_${projectId}.pdf`);
       return res.send(pdfBuffer);
     } catch (err: any) {
-      console.error("PDF generation error:", err);
+      console.error("[MRV] [REPORT] PDF generation error:", err);
       return res.status(500).json({ error: err.message });
     }
   });
@@ -2609,6 +2076,497 @@ export async function registerRoutes(app: Express): Promise<Server> {
       auditEventEmitter.off("event", forwarder);
     });
   });
+
+  // ── Evidence Package Endpoints (Phase 1, read-only) ────────────────────────
+
+  // resolveRun — finds a run from DB/memory first, then synthesises from on-disk manifest.
+  // Prevents 404s when analysis_runs DB records are missing but evidence files exist.
+  async function resolveRun(projectId: string, runId: string) {
+    const dbRun = await storage.getAnalysisRun(runId);
+    if (dbRun && dbRun.projectId === projectId) return dbRun;
+    // Filesystem fallback: synthesise from manifest when DB record is absent
+    const manifest = await evidenceService.getManifest(projectId, runId);
+    if (!manifest) {
+      console.warn(`[resolveRun] no DB record and no manifest for run=${runId} project=${projectId}`);
+      return null;
+    }
+    console.debug(`[resolveRun] DB miss — synthesised run from manifest run=${runId}`);
+    const createdAt = manifest.created_at ? new Date(manifest.created_at) : new Date();
+    return {
+      id: runId,
+      runId,
+      projectId,
+      status: (manifest.status ?? "complete") as any,
+      startedAt: createdAt,
+      completedAt: manifest.status === "complete" ? createdAt : null,
+      evidencePath: evidenceService.getEvidencePath(projectId, runId),
+      createdAt,
+    };
+  }
+
+  // GET /api/evidence/:projectId — list all run metadata for a project
+  app.get("/api/evidence/:projectId", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId } = req.params;
+    const dbRuns = await storage.getAnalysisRunsByProject(projectId);
+    const runIds = await evidenceService.listRunIds(projectId);
+
+    // Merge: use DB records where available; synthesise from FS for any DB-missing runs
+    const dbRunIds = new Set(dbRuns.map((r) => r.runId));
+    const fsOnlyIds = runIds.filter((id) => !dbRunIds.has(id));
+    const fsRuns = (await Promise.all(
+      fsOnlyIds.map(async (runId) => {
+        const manifest = await evidenceService.getManifest(projectId, runId);
+        if (!manifest) return null;
+        const createdAt = manifest.created_at ?? new Date().toISOString();
+        return {
+          runId,
+          status: manifest.status ?? "complete",
+          startedAt: createdAt,
+          completedAt: manifest.status === "complete" ? createdAt : null,
+          evidencePath: evidenceService.getEvidencePath(projectId, runId),
+        };
+      }),
+    )).filter(Boolean);
+
+    const allRuns = [
+      ...dbRuns.map((r) => ({
+        runId: r.runId,
+        status: r.status,
+        startedAt: r.startedAt,
+        completedAt: r.completedAt,
+        evidencePath: r.evidencePath,
+      })),
+      ...fsRuns,
+    ].sort((a, b) => {
+      const ta = new Date((a as any).startedAt).getTime();
+      const tb = new Date((b as any).startedAt).getTime();
+      return tb - ta;
+    });
+
+    return res.json({
+      projectId,
+      runCount: allRuns.length,
+      runs: allRuns,
+      fsRunIds: runIds,
+    });
+  }));
+
+  // GET /api/evidence/:projectId/:runId/validation — validation summary + inventories
+  app.get("/api/evidence/:projectId/:runId/validation", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+
+    const report = await evidenceService.validateRun(projectId, runId);
+    return res.json({
+      runId,
+      projectId,
+      ...report,
+    });
+  }));
+
+  // GET /api/evidence/:projectId/:runId/summary — evidence viewer metadata
+  app.get("/api/evidence/:projectId/:runId/summary", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+
+    const summary = await evidenceService.getSummary(projectId, runId);
+    return res.json(summary);
+  }));
+
+  // GET /api/evidence/:projectId/:runId — manifest + metrics summary for a specific run
+  app.get("/api/evidence/:projectId/:runId", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const manifest = await evidenceService.getManifest(projectId, runId);
+    const metrics = await evidenceService.getMetrics(projectId, runId);
+    const evidenceDir = evidenceService.getEvidencePath(projectId, runId);
+    const { readJsonFile } = await import("./evidence/evidenceStorage");
+    const observations = await readJsonFile(evidenceDir, "observations.json");
+    return res.json({
+      run: {
+        runId: run.runId,
+        status: run.status,
+        startedAt: run.startedAt,
+        completedAt: run.completedAt,
+        evidencePath: run.evidencePath,
+      },
+      manifest,
+      metrics,
+      observations,
+    });
+  }));
+
+  // GET /api/evidence/:projectId/:runId/asset/:filename — serve evidence PNG asset
+  app.get("/api/evidence/:projectId/:runId/asset/:filename", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId, filename } = req.params;
+    if (!String(filename).endsWith(".png") || String(filename).includes("/") || String(filename).includes("\\")) {
+      return res.status(400).json({ error: "Invalid asset filename" });
+    }
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const manifest = await evidenceService.getManifest(projectId, runId);
+    const evidenceDir = evidenceService.getEvidencePath(projectId, runId);
+    const fs = await import("fs");
+    const path = await import("path");
+    const candidates = [
+      manifest?.asset_exports?.find((asset) => asset.filename === filename)?.localPath,
+      path.join(evidenceDir, "assets", filename),
+      manifest?.assets?.find((asset) => asset.filename === filename)?.path,
+      path.join(evidenceDir, filename),
+    ].filter(Boolean) as string[];
+    const resolvedBase = path.resolve(evidenceDir);
+    const assetPath = candidates.find((candidate) => {
+      const resolved = path.resolve(candidate);
+      return resolved.startsWith(resolvedBase) && fs.existsSync(resolved);
+    });
+    if (!assetPath) {
+      console.warn(`[evidence-asset] missing ${filename} run=${runId} candidates=[${candidates.join(", ")}]`);
+      return res.status(404).json({ error: "Evidence asset not found" });
+    }
+    console.debug(`[evidence-asset] serving ${filename} from ${assetPath} run=${runId}`);
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "public, max-age=3600, immutable");
+    return fs.createReadStream(assetPath).pipe(res);
+  }));
+
+  // GET /api/evidence/:projectId/:runId/assets — image asset metadata for a specific run
+  app.get("/api/evidence/:projectId/:runId/assets", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const manifest = await evidenceService.getManifest(projectId, runId);
+    if (!manifest) {
+      return res.status(404).json({ error: "Evidence manifest not found for this run" });
+    }
+    const assetPipeline = await evidenceExportService.materializeAssets({
+      projectId,
+      runId,
+      attemptRemoteExports: req.query.refresh === "true",
+      retries: 1,
+    });
+    const refreshedManifest = await evidenceService.getManifest(projectId, runId);
+    const imageAssets = Array.from(
+      new Map(
+        (refreshedManifest ?? manifest).assets
+          .filter((a) => a.filename.endsWith(".png"))
+          .map((asset) => [asset.filename, asset]),
+      ).values(),
+    );
+    return res.json({
+      runId,
+      projectId,
+      imageCount: imageAssets.length,
+      images: imageAssets.map((a) => ({
+        filename: a.filename,
+        size_bytes: a.size_bytes,
+        checksum_sha256: a.checksum_sha256,
+          generated_at: a.generated_at,
+        })),
+      assetDirectory: assetPipeline.assetsDir,
+      requiredAssets: assetPipeline.requiredAssets,
+      optionalAssets: assetPipeline.optionalAssets,
+      assets: assetPipeline.assets.map((asset) => ({
+        filename: asset.filename,
+        type: asset.assetType,
+        source: asset.assetSource,
+        status: asset.status,
+        generated_at: asset.generatedAt,
+        gee_dataset: asset.geeDataset,
+        export_method: asset.exportMethod,
+        generation_duration_ms: asset.generationDurationMs,
+        local_path: asset.localPath,
+        source_path: asset.sourcePath,
+      })),
+      exportMetadata: refreshedManifest?.export_assets ?? manifest.export_assets ?? [],
+    });
+  }));
+
+  // ── Evidence Report Builder Endpoints (Phase 4A, DOCX draft only) ─────────
+
+  // GET /api/reports/:projectId/:runId/build — build editable DOCX draft on demand
+  app.get("/api/reports/:projectId/:runId/build", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const result = await evidenceReportBuilderService.buildDraftReport(projectId, runId);
+    if (result.status === "blocked") {
+      return res.status(409).json(result);
+    }
+    return res.json(result);
+  }));
+
+  // GET /api/reports/:projectId/:runId/download — download or build the DOCX draft
+  app.get("/api/reports/:projectId/:runId/download", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const result = await evidenceReportBuilderService.getOrBuildDraftReport(projectId, runId);
+    if (result.status === "blocked") {
+      return res.status(409).json(result);
+    }
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    return res.download(result.reportPath, result.filename);
+  }));
+
+  // ── Report Review Workflow Endpoints (Phase 4C) ───────────────────────────
+
+  app.get("/api/reports/:projectId/:runId/review", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const review = await reportReviewService.getReview(projectId, runId);
+    return res.json({ projectId, runId, review });
+  }));
+
+  app.post("/api/reports/:projectId/:runId/review/start", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const review = await reportReviewService.startReview(projectId, runId, req.user?.id ?? null, req.body?.review_notes ?? req.body?.reviewNotes ?? null);
+      return res.json({ projectId, runId, review });
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message });
+    }
+  }));
+
+  app.post("/api/reports/:projectId/:runId/review/request-changes", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const review = await reportReviewService.requestChanges(projectId, runId, req.user?.id ?? null, req.body?.review_notes ?? req.body?.reviewNotes ?? null);
+      return res.json({ projectId, runId, review });
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message });
+    }
+  }));
+
+  app.post("/api/reports/:projectId/:runId/review/approve", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const review = await reportReviewService.approve(projectId, runId, req.user?.id ?? null, req.body?.review_notes ?? req.body?.reviewNotes ?? null);
+      return res.json({ projectId, runId, review });
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message });
+    }
+  }));
+
+  app.post("/api/reports/:projectId/:runId/review/publish", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const review = await reportReviewService.publish(projectId, runId, req.user?.id ?? null, req.body?.review_notes ?? req.body?.reviewNotes ?? null);
+      return res.json({ projectId, runId, review });
+    } catch (error: any) {
+      return res.status(409).json({ error: error.message });
+    }
+  }));
+
+  // ── Report Release & Audit System (Phase Release Audit) ─────────────────
+
+  // GET /api/reports/:projectId/:runId/releases — list all release records
+  app.get("/api/reports/:projectId/:runId/releases", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    await reportReleaseService.syncReviewAuditEvents(projectId, runId);
+    const releases = await reportReleaseService.getReleases(projectId, runId);
+    const latest = releases.filter((r) => r.isLatest)[0] ?? null;
+    return res.json({ projectId, runId, releases, latest, releaseCount: releases.length });
+  }));
+
+  // GET /api/reports/:projectId/:runId/releases/latest — latest release record
+  app.get("/api/reports/:projectId/:runId/releases/latest", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const latest = await reportReleaseService.getLatestRelease(projectId, runId);
+    return res.json({ projectId, runId, release: latest });
+  }));
+
+  // GET /api/reports/:projectId/:runId/audit — chronological audit event log
+  app.get("/api/reports/:projectId/:runId/audit", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    await reportReleaseService.syncReviewAuditEvents(projectId, runId);
+    const events = await reportReleaseService.getAuditEvents(projectId, runId);
+    return res.json({ projectId, runId, events, eventCount: events.length });
+  }));
+
+  // POST /api/reports/:projectId/:runId/release — create a new release
+  app.post("/api/reports/:projectId/:runId/release", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const release = await reportReleaseService.createRelease({
+        projectId,
+        runId,
+        actor: req.user?.id ?? null,
+        releaseNotes: req.body?.releaseNotes ?? req.body?.release_notes ?? null,
+        reportPath: run.evidencePath ?? null,
+      });
+      return res.json({ projectId, runId, release });
+    } catch (error: any) {
+      return res.status(409).json({ error: error.message });
+    }
+  }));
+
+  // ── Organization Release Workflow (Feature 8) ────────────────────────────
+
+  // GET /api/reports/:projectId/:runId/release/eligibility — pre-flight eligibility check
+  app.get("/api/reports/:projectId/:runId/release/eligibility", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const eligibility = await organizationReleaseService.checkEligibility(projectId, runId);
+    return res.json({ projectId, runId, eligibility });
+  }));
+
+  // GET /api/reports/:projectId/:runId/release/latest — latest org release record (singular path)
+  app.get("/api/reports/:projectId/:runId/release/latest", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const release = await organizationReleaseService.getLatestRelease(projectId, runId);
+    const history = await organizationReleaseService.getReleaseHistory(projectId, runId);
+    return res.json({ projectId, runId, release, history });
+  }));
+
+  // GET /api/reports/:projectId/:runId/release/summary — hub-facing release visibility
+  app.get("/api/reports/:projectId/:runId/release/summary", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    const summary = await organizationReleaseService.getReleaseSummary(projectId, runId);
+    return res.json({ projectId, runId, ...summary });
+  }));
+
+  // POST /api/reports/:projectId/:runId/org-release — create a new org release (draft)
+  // Distinct path from /release (which creates internal releases via reportReleaseService)
+  app.post("/api/reports/:projectId/:runId/org-release", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const result = await organizationReleaseService.createRelease({
+        projectId,
+        runId,
+        organizationId: req.body?.organization_id ?? null,
+        actor: req.user?.id ?? null,
+        notes: req.body?.notes ?? null,
+      });
+      return res.status(201).json({ projectId, runId, ...result });
+    } catch (error: any) {
+      return res.status(409).json({ error: error.message });
+    }
+  }));
+
+  // POST /api/reports/:projectId/:runId/org-release/:releaseId/approve — approve draft
+  app.post("/api/reports/:projectId/:runId/org-release/:releaseId/approve", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId, releaseId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const release = await organizationReleaseService.approveRelease({
+        projectId, runId, releaseId,
+        actor: req.user?.id ?? null,
+        notes: req.body?.notes ?? null,
+      });
+      return res.json({ projectId, runId, release });
+    } catch (error: any) {
+      return res.status(409).json({ error: error.message });
+    }
+  }));
+
+  // POST /api/reports/:projectId/:runId/org-release/:releaseId/publish — publish (release to org)
+  app.post("/api/reports/:projectId/:runId/org-release/:releaseId/publish", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId, releaseId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const release = await organizationReleaseService.publishRelease({
+        projectId, runId, releaseId,
+        actor: req.user?.id ?? null,
+        notes: req.body?.notes ?? null,
+      });
+      return res.json({ projectId, runId, release });
+    } catch (error: any) {
+      return res.status(409).json({ error: error.message });
+    }
+  }));
+
+  // POST /api/reports/:projectId/:runId/org-release/:releaseId/archive — archive (terminal)
+  app.post("/api/reports/:projectId/:runId/org-release/:releaseId/archive", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId, releaseId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) {
+      return res.status(404).json({ error: "Evidence run not found" });
+    }
+    try {
+      const release = await organizationReleaseService.archiveRelease({
+        projectId, runId, releaseId,
+        actor: req.user?.id ?? null,
+        notes: req.body?.notes ?? null,
+      });
+      return res.json({ projectId, runId, release });
+    } catch (error: any) {
+      return res.status(409).json({ error: error.message });
+    }
+  }));
 
   const httpServer = createServer(app);
   return httpServer;

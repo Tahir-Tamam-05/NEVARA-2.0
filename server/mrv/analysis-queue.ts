@@ -39,7 +39,7 @@ export class AnalysisQueueService {
 
     const redisUrl = process.env.REDIS_URL;
     if (!redisUrl) {
-      console.warn("[MRV:Queue] REDIS_URL missing. Using in-memory fallback.");
+      console.warn("[MRV] [QUEUE] REDIS_URL missing. Using in-memory fallback.");
       return;
     }
 
@@ -47,9 +47,9 @@ export class AnalysisQueueService {
       const Bull = require("bull");
       this.bullQueue = new Bull(this.queueName, redisUrl);
       this.mode = "bull";
-      console.log("[MRV:Queue] Bull/Redis queue initialized.");
+      console.log("[MRV] [QUEUE] Bull/Redis queue initialized.");
     } catch (error: unknown) {
-      console.warn("[MRV:Queue] Bull unavailable. Using in-memory fallback.", error);
+      console.warn("[MRV] [QUEUE] Bull unavailable. Using in-memory fallback.", error);
       this.mode = "memory";
     }
   }

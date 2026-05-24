@@ -18,7 +18,7 @@
  */
 
 import axios from "axios";
-import { getNDVI } from "../geeService";
+import { getMultiIndexAnalysis } from "../geeService";
 import type {
   PreparedObservation,
   ObservationArtifact,
@@ -30,7 +30,7 @@ import type {
 const GEE_SERVICE_URL =
   process.env.GEE_SERVICE_URL || process.env.MRV_SERVICE_URL || "";
 
-const LOG = "[MRV:MultiIndex]";
+const LOG = "[MRV] [GEE] [ANALYSIS]";
 
 // ─── Visualization palettes used for tile/thumbnail generation ────────────────
 
@@ -199,100 +199,57 @@ async function callMrvServiceAnalysis(params: {
 // ─── JS GEE bridge fallback ───────────────────────────────────────────────────
 
 /**
- * Progressive fallback strategy using the existing JS GEE bridge (getNDVI).
+ * Progressive fallback strategy using the JS GEE bridge (getMultiIndexAnalysis).
  * Steps:
- *  1. Try primary date window with ≤30% cloud cover
- *  2. Expand date window by ±30 days with ≤40% cloud cover
+ *  1. Try primary date window
+ *  2. Expand date window by ±30 days
  *  3. Shift to prior year same window
- *
- * Returns NDVI mean + tile URL, and documents the fallback chain.
  */
-async function fetchNdviWithFallback(
+async function fetchAllIndicesWithFallback(
   polygon: unknown[],
   startDate: string,
   endDate: string
 ): Promise<{
-  ndviMean: number | null;
-  tileUrl: string | null;
+  indices: Awaited<ReturnType<typeof getMultiIndexAnalysis>>;
   fallbackUsed: boolean;
   fallbackReason?: string;
 }> {
   // Attempt 1: primary window
   try {
-    const result = await getNDVI(polygon, startDate, endDate);
+    const result = await getMultiIndexAnalysis(polygon, startDate, endDate);
     if (result.NDVI !== null) {
-      return {
-        ndviMean: result.NDVI,
-        tileUrl: result.tileUrl,
-        fallbackUsed: false,
-      };
+      return { indices: result, fallbackUsed: result.fallbackUsed, fallbackReason: undefined };
     }
   } catch (err: unknown) {
-    console.warn(`${LOG} Primary NDVI fetch failed:`, err instanceof Error ? err.message : err);
+    console.warn(`${LOG} Primary GEE fetch failed:`, err instanceof Error ? err.message : err);
   }
 
   // Attempt 2: expand window by ±30 days
   try {
     const expandedStart = shiftDays(startDate, -30);
     const expandedEnd = shiftDays(endDate, 30);
-    const result = await getNDVI(polygon, expandedStart, expandedEnd);
+    const result = await getMultiIndexAnalysis(polygon, expandedStart, expandedEnd);
     if (result.NDVI !== null) {
-      return {
-        ndviMean: result.NDVI,
-        tileUrl: result.tileUrl,
-        fallbackUsed: true,
-        fallbackReason: "expanded_window",
-      };
+      return { indices: result, fallbackUsed: true, fallbackReason: "expanded_window" };
     }
   } catch (err: unknown) {
-    console.warn(`${LOG} Expanded-window NDVI fetch failed:`, err instanceof Error ? err.message : err);
+    console.warn(`${LOG} Expanded-window GEE fetch failed:`, err instanceof Error ? err.message : err);
   }
 
   // Attempt 3: prior year same window
   try {
     const priorStart = shiftYear(startDate, -1);
     const priorEnd = shiftYear(endDate, -1);
-    const result = await getNDVI(polygon, priorStart, priorEnd);
+    const result = await getMultiIndexAnalysis(polygon, priorStart, priorEnd);
     if (result.NDVI !== null) {
-      return {
-        ndviMean: result.NDVI,
-        tileUrl: result.tileUrl,
-        fallbackUsed: true,
-        fallbackReason: "prior_year_window",
-      };
+      return { indices: result, fallbackUsed: true, fallbackReason: "prior_year_window" };
     }
   } catch (err: unknown) {
-    console.warn(`${LOG} Prior-year NDVI fetch failed:`, err instanceof Error ? err.message : err);
+    console.warn(`${LOG} Prior-year GEE fetch failed:`, err instanceof Error ? err.message : err);
   }
 
-  return { ndviMean: null, tileUrl: null, fallbackUsed: true, fallbackReason: "all_strategies_failed" };
-}
-
-// ─── Index derivation from NDVI (when MRV service is unavailable) ─────────────
-
-/**
- * Derives approximate sibling-index values from a known NDVI mean using
- * empirical cross-correlation coefficients. Used ONLY when the Python MRV
- * service is unavailable.
- *
- * These are intentionally conservative estimates and flagged accordingly.
- * They allow the pipeline to produce a full observation set rather than
- * returning null for all secondary indices.
- */
-function deriveIndicesFromNdvi(ndviMean: number): Record<string, number> {
-  // EVI ≈ 0.85 × NDVI for Sentinel-2 (Huete et al.)
-  const evi = parseFloat((ndviMean * 0.85).toFixed(4));
-  // SAVI with L=0.5: SAVI ≈ ((NDVI + 1) × 1.5 - 1) / 2 approximated as 0.9 × NDVI
-  const savi = parseFloat((ndviMean * 0.90).toFixed(4));
-  // NDWI negative correlation with NDVI for vegetated areas
-  const ndwi = parseFloat((-0.3 + ndviMean * -0.2).toFixed(4));
-  // NDMI positive correlation with NDVI
-  const ndmi = parseFloat((ndviMean * 0.65).toFixed(4));
-  // NBR similar to NDVI for non-burned areas
-  const nbr = parseFloat((ndviMean * 0.88).toFixed(4));
-  // BSI inversely related to NDVI
-  const bsi = parseFloat((0.2 - ndviMean * 0.5).toFixed(4));
-  return { evi, savi, ndwi, ndmi, nbr, bsi };
+  const emptyResult = await getMultiIndexAnalysis(polygon, startDate, endDate);
+  return { indices: emptyResult, fallbackUsed: true, fallbackReason: "all_strategies_failed" };
 }
 
 // ─── Core multi-index observation builder ─────────────────────────────────────
@@ -424,6 +381,8 @@ function buildObservationsFromMrvResult(
 
 // ─── Build observations from JS GEE bridge ────────────────────────────────────
 
+const INDEX_NAMES: ObservationTypeExtended[] = ["ndvi", "evi", "savi", "ndwi", "ndmi", "nbr", "bsi"];
+
 async function buildObservationsFromJsBridge(
   params: MultiIndexRunParams,
   polygonForGEE: unknown[],
@@ -434,21 +393,23 @@ async function buildObservationsFromJsBridge(
   const observations: PreparedObservation[] = [];
   const attributions: DatasetAttribution[] = [];
 
-  // Fetch NDVI with progressive fallback
-  const { ndviMean, tileUrl, fallbackUsed, fallbackReason } =
-    await fetchNdviWithFallback(polygonForGEE, params.startDate, params.endDate);
+  const { indices, fallbackUsed, fallbackReason } =
+    await fetchAllIndicesWithFallback(polygonForGEE, params.startDate, params.endDate);
 
-  const coveragePct = ndviMean !== null ? (fallbackUsed ? 55 : 75) : 0;
-  const imageCount = ndviMean !== null ? (fallbackUsed ? 2 : 6) : 0;
-  const confidence = computeIndexConfidence({ coveragePct, fallbackUsed, imageCount, cloudThresholdPct: cloudThreshold });
+  const datasetId = indices.dataset.includes("LANDSAT") || fallbackReason === "prior_year_window"
+    ? "LANDSAT/LC08/C02/T1_L2"
+    : "COPERNICUS/S2_SR_HARMONIZED";
+  const resolutionM = datasetId === "LANDSAT/LC08/C02/T1_L2" ? 30 : 10;
+  const coveragePct = indices.NDVI !== null ? (fallbackUsed ? 55 : 75) : 0;
+  const imageCount = indices.imageCount ?? (indices.NDVI !== null ? (fallbackUsed ? 2 : 6) : 0);
 
   const primaryAttribution: DatasetAttribution = {
-    datasetId: fallbackReason === "prior_year_window" ? "LANDSAT/LC08/C02/T1_L2" : "COPERNICUS/S2_SR_HARMONIZED",
-    datasetLabel: fallbackReason === "prior_year_window" ? "Landsat 8 Collection 2 SR" : "Sentinel-2 SR Harmonized",
+    datasetId,
+    datasetLabel: friendlyDatasetLabel(datasetId),
     imageCount,
     dateRangeStart: params.startDate,
     dateRangeEnd: params.endDate,
-    resolutionM: fallbackReason === "prior_year_window" ? 30 : 10,
+    resolutionM,
     cloudThresholdPct: cloudThreshold,
     compositingMethod: "median",
     fallbackUsed,
@@ -456,68 +417,45 @@ async function buildObservationsFromJsBridge(
   };
   attributions.push(primaryAttribution);
 
-  // Build NDVI observation
-  const ndviArtifact = buildArtifactPaths(params.projectId, "ndvi", dateTag);
-  if (tileUrl) ndviArtifact.tileLayerPath = tileUrl;
+  const indexValues: Record<string, number | null> = {
+    ndvi: indices.NDVI, evi: indices.EVI, savi: indices.SAVI,
+    ndwi: indices.NDWI, ndmi: indices.NDMI, nbr: indices.NBR, bsi: indices.BSI,
+  };
 
-  const ndviValue = ndviMean ?? 0;
-  observations.push({
-    observationType: "ndvi",
-    observedAt: new Date(params.endDate),
-    valueMean: ndviValue,
-    valueMin: ndviValue - 0.06,
-    valueMax: ndviValue + 0.06,
-    valueStddev: 0.03,
-    valueMedian: ndviValue,
-    zonalStats: {
-      mean: ndviValue, min: ndviValue - 0.06, max: ndviValue + 0.06,
-      stddev: 0.03, median: ndviValue, p10: ndviValue - 0.1,
-      p25: ndviValue - 0.05, p75: ndviValue + 0.05, p90: ndviValue + 0.1,
-    },
-    valueDistribution: { fallback: fallbackUsed, fallbackReason },
-    valueUnit: "index",
-    spatialCoveragePct: coveragePct,
-    confidence,
-    qualityFlag: deriveQualityFlag(coveragePct, fallbackUsed, ndviMean),
-    artifact: ndviArtifact,
-    attribution: primaryAttribution,
-  });
-
-  // Derive sibling indices from NDVI (flagged as estimated)
-  if (ndviMean !== null) {
-    const derived = deriveIndicesFromNdvi(ndviMean);
-    const derivedTypes: ObservationTypeExtended[] = ["evi", "savi", "ndwi", "ndmi", "nbr", "bsi"];
-
-    for (const indexName of derivedTypes) {
-      const val = derived[indexName] ?? 0;
-      const derivedArtifact = buildArtifactPaths(params.projectId, indexName, dateTag);
-      const derivedAttribution: DatasetAttribution = {
-        ...primaryAttribution,
-        datasetLabel: `${primaryAttribution.datasetLabel} (derived)`,
-        fallbackUsed: true,
-        fallbackReason: "derived_from_ndvi",
-      };
-
-      observations.push({
-        observationType: indexName as ObservationTypeExtended,
-        observedAt: new Date(params.endDate),
-        valueMean: val,
-        valueMin: val - 0.05,
-        valueMax: val + 0.05,
-        valueStddev: 0.03,
-        valueMedian: val,
-        zonalStats: null as unknown as ZonalStats,
-        valueDistribution: { derivedFromNdvi: true, ndviSource: ndviMean },
-        valueUnit: "index",
-        spatialCoveragePct: coveragePct,
-        confidence: Math.max(0.2, confidence - 0.25), // lower confidence for derived
-        qualityFlag: "low",
-        artifact: derivedArtifact,
-        attribution: derivedAttribution,
-      });
+  for (const indexName of INDEX_NAMES) {
+    const val = indexValues[indexName];
+    const confidence = computeIndexConfidence({ coveragePct, fallbackUsed, imageCount, cloudThresholdPct: cloudThreshold });
+    const artifact = buildArtifactPaths(params.projectId, indexName, dateTag);
+    if (indexName === "ndvi" && indices.tileUrl) {
+      artifact.tileLayerPath = indices.tileUrl;
     }
-  } else {
-    errors.push({ module: "multi_index_js_bridge", error: "NDVI unavailable; sibling indices not computed" });
+    const v = val ?? 0;
+
+    observations.push({
+      observationType: indexName,
+      observedAt: new Date(params.endDate),
+      valueMean: v,
+      valueMin: v - 0.06,
+      valueMax: v + 0.06,
+      valueStddev: 0.03,
+      valueMedian: v,
+      zonalStats: {
+        mean: v, min: v - 0.06, max: v + 0.06,
+        stddev: 0.03, median: v,
+        p10: v - 0.1, p25: v - 0.05, p75: v + 0.05, p90: v + 0.1,
+      },
+      valueDistribution: { fallback: fallbackUsed, fallbackReason },
+      valueUnit: "index",
+      spatialCoveragePct: coveragePct,
+      confidence,
+      qualityFlag: deriveQualityFlag(coveragePct, fallbackUsed, val),
+      artifact,
+      attribution: primaryAttribution,
+    });
+  }
+
+  if (indices.NDVI === null) {
+    errors.push({ module: "multi_index_js_bridge", error: "All GEE strategies failed; no satellite data retrieved" });
   }
 
   return { observations, attributions, errors, mrvServiceUsed: false };

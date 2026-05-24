@@ -9,51 +9,143 @@
  *   - Report artifact naming conventions
  * ─────────────────────────────────────────────────────────────────────────────
  */
-
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import {
   makeProject,
   makeMrvScore,
   makeNdviMeasurement,
   assertHasKeys,
 } from "../helpers/test-utils.js";
-
 // ─── Report template tests ────────────────────────────────────────────────────
 
 describe("ReportTemplates", () => {
   it("generates HTML string with project name", async () => {
-    const { generateBaselineHTML } = await import(
+    const { renderBaselineReportHtml } = await import(
       "../../server/reports/report-templates.js"
     );
     const project = makeProject({ name: "Test Mangrove Restoration" });
-    const score = makeMrvScore(project.id);
-    const measurements = [makeNdviMeasurement(project.id)];
-    const html = generateBaselineHTML({ project, score, measurements });
+    const html = renderBaselineReportHtml({
+      reportId: "rep-1",
+      reportType: "BASELINE_ENVIRONMENTAL",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      project: {
+        id: project.id,
+        name: project.name,
+        location: project.location,
+        registryId: "REG-123",
+        ecosystemType: project.ecosystemType,
+      },
+      summary: {
+        ndviMean: 0.42,
+        ndwiMean: 0.05,
+        ndmiMean: 0.12,
+        eviMean: 0.31,
+        saviMean: 0.35,
+        nbrMean: 0.15,
+        ecosystemHealthIndex: 85,
+        qualityScore: { score: 85, grade: "A" },
+        baselineVsCurrent: {
+          delta: 0.20,
+          deltaPct: 90.9,
+        },
+      },
+      ndviTimeline: [],
+      degradationAnalysis: {
+        detected: false,
+      },
+      deltas: [],
+      artifacts: [],
+      attributions: [],
+      timeline: [],
+      monitoringCycleCount: 1,
+    });
     assert.ok(typeof html === "string", "Should return string");
     assert.ok(html.length > 100, "HTML should have content");
     assert.ok(html.includes("Mangrove") || html.includes(project.name), "HTML should include project name");
   });
 
   it("generates monitoring HTML without crashing", async () => {
-    const { generateMonitoringHTML } = await import(
+    const { renderMonitoringReportHtml } = await import(
       "../../server/reports/report-templates.js"
     );
-    const project = makeProject();
-    const score = makeMrvScore(project.id);
-    const measurements = [makeNdviMeasurement(project.id)];
-    const html = generateMonitoringHTML({ project, score, measurements });
+    const project = makeProject({ name: "Test Forest Restoration" });
+    const html = renderMonitoringReportHtml({
+      reportId: "rep-2",
+      reportType: "MONITORING_PERIODIC",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      project: {
+        id: project.id,
+        name: project.name,
+        location: project.location,
+        registryId: "REG-456",
+        ecosystemType: project.ecosystemType,
+      },
+      summary: {
+        ndviMean: 0.42,
+        ndwiMean: 0.05,
+        ndmiMean: 0.12,
+        eviMean: 0.31,
+        saviMean: 0.35,
+        nbrMean: 0.15,
+        ecosystemHealthIndex: 85,
+        qualityScore: { score: 85, grade: "A" },
+        baselineVsCurrent: {
+          delta: 0.20,
+          deltaPct: 90.9,
+        },
+      },
+      ndviTimeline: [],
+      degradationAnalysis: {
+        detected: false,
+      },
+      deltas: [],
+      artifacts: [],
+      attributions: [],
+      timeline: [],
+      monitoringCycleCount: 2,
+      snapshotNumber: 1,
+    });
     assert.ok(typeof html === "string");
-    assert.ok(html.includes("<!DOCTYPE html") || html.includes("<html") || html.includes("<div"), "Should produce HTML");
+    assert.ok(html.includes("<!doctype html") || html.includes("<html") || html.includes("<div"), "Should produce HTML");
   });
 
   it("handles missing score gracefully", async () => {
-    const { generateBaselineHTML } = await import(
+    const { renderBaselineReportHtml } = await import(
       "../../server/reports/report-templates.js"
     );
     const project = makeProject();
-    const html = generateBaselineHTML({ project, score: null, measurements: [] });
-    assert.ok(typeof html === "string", "Should not crash when score is null");
+    const html = renderBaselineReportHtml({
+      reportId: "rep-3",
+      reportType: "BASELINE_ENVIRONMENTAL",
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      project: {
+        id: project.id,
+        name: project.name,
+        location: project.location,
+        registryId: null,
+        ecosystemType: null,
+      },
+      summary: {
+        ecosystemHealthIndex: null,
+        qualityScore: null,
+        baselineVsCurrent: null,
+      },
+      ndviTimeline: [],
+      degradationAnalysis: {
+        detected: false,
+      },
+      deltas: [],
+      artifacts: [],
+      attributions: [],
+      timeline: [],
+      monitoringCycleCount: 0,
+    });
+    assert.ok(typeof html === "string", "Should not crash when score details are null");
   });
 });
 
@@ -106,18 +198,19 @@ describe("Report Naming Conventions", () => {
 // ─── PDF renderer fallback tests ──────────────────────────────────────────────
 
 describe("PDFRenderer Fallback", () => {
-  it("pdfRenderer module exports renderReport function", async () => {
+  it("pdfRenderer module exports renderHtmlToPdf function", async () => {
     const pdfModule = await import("../../server/reports/pdf-renderer.js");
-    assert.ok(typeof pdfModule.renderReport === "function", "renderReport should be exported");
+    assert.ok(typeof pdfModule.renderHtmlToPdf === "function", "renderHtmlToPdf should be exported");
   });
 
-  it("renderReport returns a buffer-like object or null on missing Chromium", async () => {
-    const { renderReport } = await import("../../server/reports/pdf-renderer.js");
+  it("renderHtmlToPdf returns a buffer-like object or null on missing Chromium", async () => {
+    const { renderHtmlToPdf } = await import("../../server/reports/pdf-renderer.js");
     try {
-      const result = await renderReport("<html><body>Test</body></html>");
-      // Either returns a Buffer or null (HTML-only fallback)
-      assert.ok(result === null || Buffer.isBuffer(result) || result instanceof Uint8Array,
-        "Should return Buffer or null");
+      const outputDir = path.resolve(process.cwd(), "tests/scratch");
+      const result = await renderHtmlToPdf("<html><body>Test</body></html>", outputDir, "test-report");
+      // Either returns a Buffer or has paths
+      assert.ok(result === null || result.pdfPath !== undefined || result.htmlPath !== undefined,
+        "Should return PdfRenderResult or null");
     } catch (err: any) {
       // Puppeteer not installed — acceptable in CI without Chromium
       assert.ok(

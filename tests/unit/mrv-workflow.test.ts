@@ -36,28 +36,27 @@ describe("MonitoringStateMachine", () => {
       "../../server/mrv/monitoring-state-machine.js"
     );
 
-    assert.ok(MonitoringStateMachine.canTransition("DRAFT", "START_GIS_ANALYSIS"));
-    assert.ok(MonitoringStateMachine.canTransition("GIS_ANALYSIS", "COMPLETE_GIS_ANALYSIS"));
-    assert.ok(MonitoringStateMachine.canTransition("GIS_COMPLETE", "START_GEE_ANALYSIS"));
+    assert.ok(MonitoringStateMachine.canTransition("DRAFT", "SUBMIT_POLYGON"));
+    assert.ok(MonitoringStateMachine.canTransition("POLYGON_SUBMITTED", "START_GIS_ANALYSIS"));
+    assert.ok(MonitoringStateMachine.canTransition("GIS_ANALYSIS_PENDING", "START_GIS_ANALYSIS"));
   });
 
   it("rejects invalid transitions", async () => {
     const { MonitoringStateMachine } = await import(
       "../../server/mrv/monitoring-state-machine.js"
     );
-    assert.equal(MonitoringStateMachine.canTransition("DRAFT", "COMPLETE_GEE_ANALYSIS"), false);
-    assert.equal(MonitoringStateMachine.canTransition("COMPLETED", "START_GIS_ANALYSIS"), false);
+    assert.equal(MonitoringStateMachine.canTransition("DRAFT", "START_GIS_ANALYSIS" as any), false);
+    assert.equal(MonitoringStateMachine.canTransition("ARCHIVED", "SUBMIT_POLYGON"), false);
   });
 
   it("getNextState returns correct next state", async () => {
     const { MonitoringStateMachine } = await import(
       "../../server/mrv/monitoring-state-machine.js"
     );
-    const next = MonitoringStateMachine.getNextState("DRAFT", "START_GIS_ANALYSIS");
-    assert.equal(next, "GIS_ANALYSIS");
+    const next = MonitoringStateMachine.getNextState("DRAFT", "SUBMIT_POLYGON");
+    assert.equal(next, "POLYGON_SUBMITTED");
   });
 });
-
 // ─── Progress tracker tests ──────────────────────────────────────────────────
 
 describe("MonitoringProgressTracker", () => {

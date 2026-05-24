@@ -100,7 +100,7 @@ export default function LandingPage() {
 
             {/* Fix 3: Hero Badge */}
             <div className="bg-[#020A09]/60 backdrop-blur-[8px] border border-[#14B8A6]/35 text-[#5EEAD4] font-mono text-[11px] font-semibold uppercase tracking-[0.18em] px-5 py-2 rounded-full inline-flex items-center gap-2">
-              INDIA'S HIGH-INTEGRITY BLUE CARBON REGISTRY
+              INDIA'S HIGH-INTEGRITY ECOLOGICAL MONITORING & MRV PLATFORM
             </div>
 
             {/* Massive Heading */}
@@ -125,14 +125,14 @@ export default function LandingPage() {
                   textShadow: "0 2px 20px rgba(2, 10, 9, 0.80), 0 0 60px rgba(2, 10, 9, 0.60)"
                 }}
               >
-                TURNING COASTAL ECOSYSTEMS<br/>INTO TRUSTED CARBON ASSETS.
+                TURNING COASTAL ECOSYSTEMS<br/>INTO VERIFIABLE ECOLOGICAL INSIGHTS.
               </h2>
             </div>
 
             {/* Fix 6: Subtitle Backdrop Pill */}
             <div className="bg-[#020A09]/45 backdrop-blur-[6px] rounded-[12px] px-6 py-4 border border-white/10 max-w-[560px] mx-auto">
               <p className="text-white/90 text-base md:text-lg font-normal leading-relaxed">
-                Nevara is the world's first decentralized ledger for blue carbon and coastal impact, built for transparency, traceability, and real impact.
+                Nevara is the first high-fidelity digital ledger for ecological monitoring and coastal impact, built for transparency, traceability, and scientific verification.
               </p>
             </div>
 
@@ -180,7 +180,7 @@ export default function LandingPage() {
           </div>
           {/* Card 3 */}
           <div className="bg-[#f8fcfb] dark:bg-white/5 rounded-[20px] p-8 pb-10 border border-[#e6f2f0] dark:border-white/10 text-left shadow-sm">
-            <p className="text-[9px] font-bold tracking-[0.15em] text-[#2c7a7b] dark:text-[#3BA58F] uppercase mb-6">CARBON_POTENTIAL</p>
+            <p className="text-[9px] font-bold tracking-[0.15em] text-[#2c7a7b] dark:text-[#3BA58F] uppercase mb-6">ECOLOGICAL_METRICS</p>
             <div className="text-[44px] leading-[1] font-bold text-[#1a202c] dark:text-white mb-2 tracking-tight">4.9M</div>
             <p className="text-[13px] font-medium text-gray-500">Annual Tons</p>
           </div>
@@ -203,7 +203,7 @@ export default function LandingPage() {
           </div>
           <div className="flex-1 pb-2">
             <p className="text-xl text-gray-500 dark:text-gray-400 font-medium leading-relaxed max-w-lg">
-              We define the new standard for blue carbon combining spatial precision with blockchain immutability.
+              We define the new standard for ecological monitoring combining spatial precision with cryptographic ledger verification.
             </p>
           </div>
         </div>
@@ -228,7 +228,7 @@ export default function LandingPage() {
             </div>
             <h3 className="text-2xl font-bold mb-4">MRV Engine</h3>
             <p className="text-gray-500 text-[15px] font-medium leading-relaxed mb-8">
-              Multi-spectral satellite imagery calculates biomass density and soil carbon in real time.
+              Multi-spectral satellite imagery calculates biomass density and soil health in real time.
             </p>
             <p className="text-[9px] font-bold text-[#007D8A] tracking-wider uppercase">ALGORITHMIC_TRUST</p>
           </div>
@@ -238,9 +238,9 @@ export default function LandingPage() {
             <div className="w-12 h-12 bg-[#1a1c1c] dark:bg-white rounded-xl flex items-center justify-center mb-10">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="stroke-white dark:stroke-[#1a1c1c]" strokeWidth="2"><path d="M4 6a8 3 0 1016 0A8 3 0 104 6zm0 0v12a8 3 0 0016 0V6M4 12a8 3 0 0016 0" /></svg>
             </div>
-            <h3 className="text-2xl font-bold mb-4">Immutable Blockchain Registry</h3>
+            <h3 className="text-2xl font-bold mb-4">Immutable Cryptographic Registry</h3>
             <p className="text-gray-500 text-[15px] font-medium leading-relaxed mb-8">
-              Verified data is minted onto a SHA-256 ledger. Trace every credit to its coastal hectare.
+              Verified data is recorded onto a secure SHA-256 ledger. Trace every report to its coastal hectare.
             </p>
             <p className="text-[9px] font-bold text-[#007D8A] tracking-wider uppercase">SHA256_LEDGER</p>
           </div>
@@ -254,13 +254,13 @@ export default function LandingPage() {
             Institutional Trust Through Scientific Rigor.
           </h2>
           <p className="text-xl text-gray-500 dark:text-gray-400 font-medium leading-relaxed mb-12 max-w-lg">
-            Protecting nature should create real value. We don't just count trees; we certify a living system's ability to sequester carbon over 100-year horizons.
+            Protecting nature should create real value. We don't just count trees; we certify a living system's ecological health index and continuous restoration progress over decadal horizons.
           </p>
 
           <div className="space-y-8">
             <div>
-              <h4 className="text-lg font-bold mb-2">Sovereign Asset Control</h4>
-              <p className="text-gray-500 dark:text-gray-400 font-medium max-w-md">Assessments from India's Forest Survey, BEE carbon market data, and UNFCCC methodology research.</p>
+              <h4 className="text-lg font-bold mb-2">Sovereign Ecological Control</h4>
+              <p className="text-gray-500 dark:text-gray-400 font-medium max-w-md">Assessments from India's Forest Survey, national ecological databases, and scientific methodology research.</p>
             </div>
             <div>
               <h4 className="text-lg font-bold mb-2">Real-time Telemetry</h4>
@@ -294,10 +294,10 @@ export default function LandingPage() {
         <div className="max-w-[1400px] mx-auto flex flex-col items-center">
           <div className="text-center mb-24 max-w-2xl">
             <h2 className="text-[48px] leading-[1.05] font-bold tracking-tight mb-6">
-              Asset Lifecycle from Shore to Ledger
+              Ecological Lifecycle from Shore to Ledger
             </h2>
             <p className="text-lg text-gray-400 font-medium">
-              Our four-step institutional workflow ensures every credit is unique, verifiable, and permanent.
+              Our four-step institutional workflow ensures every report is unique, verifiable, and permanent.
             </p>
           </div>
 
@@ -310,7 +310,7 @@ export default function LandingPage() {
               <div className="flex items-center w-full">
                 <div className="w-1/2 pr-12 text-right">
                   <h3 className="text-2xl font-bold mb-3">GIS Polygon Definition</h3>
-                  <p className="text-gray-400 dark:text-gray-500 font-medium text-[15px]">Contributors draw GPS‑locked polygon boundaries. The engine validates regulatory surplus and legal carbon rights.</p>
+                  <p className="text-gray-400 dark:text-gray-500 font-medium text-[15px]">Contributors draw GPS‑locked polygon boundaries. The engine validates regulatory status and ecological land rights.</p>
                 </div>
                 <div className="w-12 h-12 bg-[#007D8A] dark:bg-[#208a79] rounded-full border-4 border-[#0A1118] dark:border-[#050A0F] flex items-center justify-center font-bold text-sm z-10 mx-[-24px]">01</div>
                 <div className="w-1/2 pl-12"></div>
@@ -322,7 +322,7 @@ export default function LandingPage() {
                 <div className="w-12 h-12 bg-[#007D8A] dark:bg-[#208a79] rounded-full border-4 border-[#0A1118] dark:border-[#050A0F] flex items-center justify-center font-bold text-sm z-10 mx-[-24px]">02</div>
                 <div className="w-1/2 pl-12 text-left">
                   <h3 className="text-2xl font-bold mb-3">MRV Engine Verification</h3>
-                  <p className="text-gray-400 dark:text-gray-500 font-medium text-[15px]">Satellite imagery computes real‑time biomass density and carbon stock — replacing manual audits with continuous truth.</p>
+                  <p className="text-gray-400 dark:text-gray-500 font-medium text-[15px]">Satellite imagery computes real‑time biomass density and ecological health — replacing manual audits with continuous truth.</p>
                 </div>
               </div>
 
@@ -341,8 +341,8 @@ export default function LandingPage() {
                 <div className="w-1/2 pr-12"></div>
                 <div className="w-12 h-12 bg-[#007D8A] dark:bg-[#208a79] rounded-full border-4 border-[#0A1118] dark:border-[#050A0F] flex items-center justify-center font-bold text-sm z-10 mx-[-24px]">04</div>
                 <div className="w-1/2 pl-12 text-left">
-                  <h3 className="text-2xl font-bold mb-3">CCC Issuance</h3>
-                  <p className="text-gray-400 dark:text-gray-500 font-medium text-[15px]">Carbon Credit Certificates go live on the marketplace. Each QR‑linked to its blockchain block and source coordinates.</p>
+                  <h3 className="text-2xl font-bold mb-3">Audit Verification</h3>
+                  <p className="text-gray-400 dark:text-gray-500 font-medium text-[15px]">Verification Audit Reports go live on the public explorer. Each QR‑linked to its cryptographic ledger block and source coordinates.</p>
                 </div>
               </div>
             </div>
@@ -378,7 +378,7 @@ export default function LandingPage() {
                 <h3 className="text-3xl font-black tracking-tight">NEVARA</h3>
               </div>
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-[0.15em] leading-relaxed max-w-[300px]">
-                © 2026 NEVARA BLUE CARBON REGISTRY.<br />
+                © 2026 NEVARA ECOLOGICAL MONITORING PLATFORM.<br />
                 SOVEREIGN ENVIRONMENTAL INTEGRITY.
               </p>
             </div>

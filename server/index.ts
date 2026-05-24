@@ -154,18 +154,21 @@ app.use((req, res, next) => {
   next();
 });
 
-// ─── CORS (Proxy support) ──────────────────────────────────────────────
+// ─── CORS ──────────────────────────────────────────────────────────────
+// In production set CORS_ORIGINS to a comma-separated list of allowed origins.
+// Falls back to wildcard only in development.
 app.set("trust proxy", true);
 app.use((req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader(
-    "Access-Control-Allow-Methods",
-    "GET, POST, PUT, DELETE, OPTIONS"
-  );
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization"
-  );
+  const allowedOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(",").map((o) => o.trim())
+    : null;
+  const origin = req.headers.origin ?? "";
+  const allowOrigin =
+    !allowedOrigins || allowedOrigins.includes(origin) ? origin || "*" : "";
+  if (allowOrigin) res.setHeader("Access-Control-Allow-Origin", allowOrigin);
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 

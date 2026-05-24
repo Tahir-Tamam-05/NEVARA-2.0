@@ -163,10 +163,23 @@ export async function withCache<T>(
 export function invalidateProjectCache(projectId: string) {
   intelligenceCache.invalidatePrefix(`summary:${projectId}`);
   intelligenceCache.invalidatePrefix(`timeline:${projectId}`);
+  intelligenceCache.invalidatePrefix(`monitoring-timeline:${projectId}`);
   intelligenceCache.invalidatePrefix(`history:${projectId}`);
+  intelligenceCache.invalidatePrefix(`hist-obs:${projectId}`);
   intelligenceCache.invalidatePrefix(`artifacts:${projectId}`);
   intelligenceCache.invalidatePrefix(`reports:${projectId}`);
   intelligenceCache.invalidatePrefix(`registry:${projectId}`);
   intelligenceCache.invalidatePrefix(`changes:${projectId}`);
+  intelligenceCache.invalidatePrefix(`bvc:${projectId}`);
+  intelligenceCache.invalidatePrefix(`trend-anomalies:${projectId}`);
+  intelligenceCache.invalidatePrefix(`risk-score:${projectId}`);
+  intelligenceCache.invalidatePrefix(`monitoring-alerts:${projectId}`);
+  intelligenceCache.invalidatePrefix(`auto-insights:${projectId}`);
+  intelligenceCache.invalidatePrefix(`trajectory:${projectId}`);
+  intelligenceCache.invalidatePrefix(`seasonal-patterns:${projectId}`);
+  intelligenceCache.invalidatePrefix(`notification-foundations:${projectId}`);
+  intelligenceCache.invalidatePrefix(`monitoring-recommendations:${projectId}`);
+  intelligenceCache.invalidatePrefix(`effective-calibration:${projectId}`);
+  intelligenceCache.invalidatePrefix(`field-vs-sat:${projectId}`);
   logger.info("Project cache invalidated", { projectId });
 }

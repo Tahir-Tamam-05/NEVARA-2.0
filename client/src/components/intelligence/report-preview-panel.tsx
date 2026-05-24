@@ -1,17 +1,48 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Download, FileText, ExternalLink } from 'lucide-react';
+import { Download, FileText, ExternalLink, Loader2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { intelligenceApi, type ReportRecord } from '@/lib/intelligence-api';
 import { useState } from 'react';
+import { useToast } from '@/hooks/use-toast';
+
+function useAuthDownload() {
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const { toast } = useToast();
+
+  const download = async (projectId: string, reportId: string, filename: string) => {
+    setDownloading(reportId);
+    try {
+      const token = localStorage.getItem('bluecarbon_token');
+      const res = await fetch(`/api/projects/${projectId}/reports/${reportId}/download`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Download failed', description: err instanceof Error ? err.message : 'Could not download report.' });
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  return { download, downloading };
+}
 
 export function ReportPreviewPanel({ projectId }: { projectId: string }) {
-  const [format, setFormat] = useState<'pdf' | 'html'>('pdf');
   const { data: reports = [], isLoading } = useQuery({
     queryKey: ['intelligence-reports', projectId],
     queryFn: () => intelligenceApi.getReports(projectId),
   });
+  const { download, downloading } = useAuthDownload();
 
   const latest = reports[0] as ReportRecord | undefined;
 
@@ -22,13 +53,6 @@ export function ReportPreviewPanel({ projectId }: { projectId: string }) {
         <CardDescription>Manage report versions and export artifacts</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Tabs value={format} onValueChange={(v) => setFormat(v as 'pdf' | 'html')}>
-          <TabsList>
-            <TabsTrigger value="pdf">PDF</TabsTrigger>
-            <TabsTrigger value="html">HTML</TabsTrigger>
-          </TabsList>
-        </Tabs>
-
         {isLoading ? (
           <div className="text-sm text-muted-foreground">Loading reports...</div>
         ) : reports.length === 0 ? (
@@ -49,10 +73,23 @@ export function ReportPreviewPanel({ projectId }: { projectId: string }) {
                     <p className="text-xs text-muted-foreground">v{r.version} • {new Date(r.generatedAt).toLocaleDateString()}</p>
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button size="sm" variant="outline" asChild>
-                      <a href={`/api/projects/${projectId}/reports/${r.id}/download`} target="_blank" rel="noreferrer">
-                        <Download className="w-4 h-4" />
+                    {/* View in browser — no-auth HTML endpoint */}
+                    <Button size="sm" variant="ghost" asChild title="View in browser">
+                      <a href={`/api/projects/${projectId}/reports/${r.id}/view`} target="_blank" rel="noreferrer">
+                        <ExternalLink className="w-4 h-4" />
                       </a>
+                    </Button>
+                    {/* Download — uses auth token via JS fetch → blob URL */}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => download(projectId, r.id, `report-${r.id}.html`)}
+                      disabled={downloading === r.id}
+                      title="Download"
+                    >
+                      {downloading === r.id
+                        ? <Loader2 className="w-4 h-4 animate-spin" />
+                        : <Download className="w-4 h-4" />}
                     </Button>
                   </div>
                 </div>
@@ -62,18 +99,11 @@ export function ReportPreviewPanel({ projectId }: { projectId: string }) {
         )}
 
         {latest && (
-          <div className="flex gap-2">
-            <Button asChild size="sm">
-              <a href={`/api/projects/${projectId}/reports/${latest.id}/download`} target="_blank" rel="noreferrer">
-                <FileText className="w-4 h-4 mr-1" /> Open Latest
-              </a>
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <a href={`/api/mrv/report/${projectId}`} target="_blank" rel="noreferrer">
-                <ExternalLink className="w-4 h-4 mr-1" /> Legacy Report
-              </a>
-            </Button>
-          </div>
+          <Button asChild size="sm">
+            <a href={`/api/projects/${projectId}/reports/latest-view`} target="_blank" rel="noreferrer">
+              <FileText className="w-4 h-4 mr-1" /> Open Latest Report
+            </a>
+          </Button>
         )}
       </CardContent>
     </Card>

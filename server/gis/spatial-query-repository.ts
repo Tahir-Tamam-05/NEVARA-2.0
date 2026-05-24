@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isDatabaseModeEnabled } from "../db";
 
 export interface NearbyProject {
   id: string;
@@ -26,6 +27,7 @@ export class SpatialQueryRepository {
   }
 
   async findProjectsNear(lat: number, lng: number, radiusKm: number): Promise<NearbyProject[]> {
+    if (!isDatabaseModeEnabled()) return [];
     const db = await this.db();
     const result = await db.execute(sql`
       SELECT
@@ -51,6 +53,7 @@ export class SpatialQueryRepository {
   }
 
   async checkOverlap(geojsonPolygonText: string): Promise<OverlapProject[]> {
+    if (!isDatabaseModeEnabled()) return [];
     const db = await this.db();
     const result = await db.execute(sql`
       WITH input_geom AS (
@@ -81,6 +84,7 @@ export class SpatialQueryRepository {
     centroidLng: number;
     centroidLat: number;
   }> {
+    if (!isDatabaseModeEnabled()) return { areaHectares: 0, centroidLng: 0, centroidLat: 0 };
     const db = await this.db();
     const result = await db.execute(sql`
       WITH input_geom AS (

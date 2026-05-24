@@ -8,7 +8,7 @@ export default function About() {
       <SubHero
         label="About NEVARA"
         title="Anchored in Innovation."
-        subtitle="From the engineering labs of BITM Ballari to the coastlines of Karnataka — the story of building India's first institutional-grade blue carbon registry from the ground up."
+        subtitle="From the engineering labs of BITM Ballari to the coastlines of Karnataka — the story of building India's first institutional-grade blue carbon monitoring platform from the ground up."
       />
 
       {/* ── THE MISSION ───────────────────────────────────────────────── */}
@@ -24,23 +24,23 @@ export default function About() {
               environments on the planet. Mangroves, seagrass meadows, and salt
               marshes sequester carbon at rates that no terrestrial reforestation
               programme can match. Yet these ecosystems remain almost entirely
-              outside the global carbon market — not because the value is absent,
-              but because the infrastructure to capture it did not exist.
+              outside global environmental monitoring programmes — not because the value is absent,
+              but because the infrastructure to verify it did not exist.
             </p>
             <p>
               NEVARA was built to create that infrastructure. Not another voluntary
-              carbon programme. Not another intermediary. A permanent, verifiable
+              offset programme. Not another intermediary. A permanent, verifiable
               digital ledger — built on the provenance of SHA-256 cryptography and
-              the precision of satellite monitoring — that makes every blue carbon
-              credit provably real, provably unique, and provably valuable.
+              the precision of satellite monitoring — that makes every monitoring report
+              provably real, provably unique, and provably valuable.
             </p>
           </div>
 
           <div className="grid gap-6 md:grid-cols-3 mt-12">
             {[
-              { title: "Transparency", body: "Every credit traceable to a GPS coordinate, a verifier, and a blockchain block." },
-              { title: "Equity", body: "60% of every credit sale goes directly to the community or institution that protects the land." },
-              { title: "Scale", body: "Built for India's entire coastline — not a pilot, a template for national carbon infrastructure." }
+              { title: "Transparency", body: "Every report traceable to a GPS coordinate, a verifier, and a secure ledger block." },
+              { title: "Equity", body: "60% of every monitoring project benefit goes directly to the community or institution that protects the land." },
+              { title: "Scale", body: "Built for India's entire coastline — not a pilot, a template for national ecological infrastructure." }
             ].map(m => (
               <div key={m.title} className="p-6 rounded-2xl border border-white/5 bg-[#040D0B] transition-all hover:bg-white/[0.02]">
                 <h3 className="font-syne mb-3 text-lg font-bold text-white tracking-widest uppercase text-center">{m.title}</h3>
@@ -69,9 +69,9 @@ export default function About() {
                 <p>
                   Tahir Tamam, a 3rd-year Computer Science undergraduate at Ballari
                   Institute of Technology and Management (BITM), Karnataka, began
-                  building NEVARA in 2024 — merging blockchain engineering with
+                  building NEVARA in 2024 — merging digital ledger technology with
                   environmental science to produce India's first fully deployed
-                  blue carbon registry. Six months later, the platform was live
+                  blue carbon ecological monitoring platform. Six months later, the platform was live
                   on AWS EC2, a patent was filed, and India's first AI-monitored
                   blue carbon pilot site was active at the Gurupur river estuary,
                   Mangalore.
@@ -113,12 +113,12 @@ export default function About() {
         <div className="mx-auto max-w-7xl px-6">
           <SectionLabel>Where We Are Going</SectionLabel>
           <h2 className="font-syne mb-6 text-3xl font-bold text-white sm:text-4xl leading-tight">
-            The Default Digital Backbone<br />of India's Carbon Market.
+            The Default Digital Backbone<br />of India's Ecological Infrastructure.
           </h2>
           <p className="mx-auto max-w-2xl text-lg text-gray-400 leading-relaxed mb-16 px-4">
-            The vision is not to become another carbon credit platform.
+            The vision is not to become another carbon offset platform.
             The vision is to become the infrastructure layer that every
-            other participant in India's carbon market depends on —
+            other participant in India's ecological monitoring depends on —
             the public ledger of record for nature-based solutions,
             starting with the coastlines of Karnataka and expanding
             to every coastal state in India.
@@ -126,9 +126,9 @@ export default function About() {
 
           <div className="grid gap-6 md:grid-cols-3 max-w-5xl mx-auto">
             {[
-              { label: "2026", title: "National Registry", color: "text-teal-400", body: "NEVARA becomes the operational offset registry for CCTS-obligated industries via BEE integration — providing India's 490 mandated entities with a credible, traceable blue carbon offset source." },
-              { label: "2027", title: "International Credits", color: "text-emerald-400", body: "Article 6.4 eligibility enables NEVARA credits to be traded across borders — positioning Indian coastal ecosystems on the global voluntary carbon market for the first time." },
-              { label: "2030+", title: "National Infrastructure", color: "text-blue-400", body: "NEVARA operates as the default verification and registry layer for India's Green Credit Programme, CCTS Offset Mechanism, and international nature-based solution credits." }
+              { label: "2026", title: "National Platform", color: "text-teal-400", body: "NEVARA becomes the operational monitoring platform for CCTS-obligated industries via BEE integration — providing India's 490 mandated entities with a credible, traceable blue carbon monitoring source." },
+              { label: "2027", title: "International Reports", color: "text-emerald-400", body: "Article 6.4 eligibility enables NEVARA reports to be recognized across borders — positioning Indian coastal ecosystems on the global voluntary ecological registry for the first time." },
+              { label: "2030+", title: "National Infrastructure", color: "text-blue-400", body: "NEVARA operates as the default verification and platform layer for India's Green Credit Programme, CCTS Offset Mechanism, and international nature-based solution reports." }
             ].map(v => (
               <div key={v.label} className="p-7 rounded-2xl border border-white/5 bg-[#040D0B] text-center transition-all hover:bg-white/[0.01]">
                 <span className={`${v.color} text-xs font-bold uppercase tracking-widest block mb-1`}>{v.label}</span>
@@ -149,7 +149,7 @@ export default function About() {
             NEVARA's verification methodology is developed in collaboration
             with India's leading coastal science institutions — not as
             clients, but as technical partners who inform the scientific
-            credibility of every credit issued.
+            credibility of every report generated.
           </p>
 
           <div className="grid grid-cols-2 md:grid-cols-3 gap-5">
@@ -175,17 +175,17 @@ export default function About() {
       <section className="bg-teal-950/20 py-28 text-center border-t border-white/5">
         <div className="mx-auto max-w-4xl px-6">
           <blockquote className="font-light italic text-2xl sm:text-3xl text-white mb-8 leading-relaxed max-w-2xl mx-auto">
-            "The vision is not a feature. It is a market — where a fishing
+            "The vision is not a feature. It is a connection — where a fishing
             community in Mangalore earns a transparent, verifiable income
-            from the carbon their coastline sequesters, and a corporate
-            buyer in Mumbai can verify that income source to a specific
+            from the ecological restoration their coastline supports, and a
+            corporate partner in Mumbai can verify that impact to a specific
             block on an immutable ledger."
           </blockquote>
           <div className="text-sm text-gray-500 mb-10">NEVARA</div>
 
           <Link href="/login">
             <button className="px-8 py-4 bg-teal-500 text-black font-bold rounded-xl transition-all hover:bg-teal-400">
-              Join the Registry →
+              Join the Platform →
             </button>
           </Link>
         </div>

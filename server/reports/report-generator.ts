@@ -22,7 +22,8 @@
  */
 
 import path from "path";
-import { mkdir } from "fs/promises";
+import { mkdir, readdir, stat } from "fs/promises";
+import { existsSync } from "fs";
 import { sql } from "drizzle-orm";
 import crypto from "crypto";
 import { projectIntelligenceAggregationService } from "../intelligence/project-intelligence-aggregation-service";
@@ -106,9 +107,88 @@ async function getDb() {
 
 // ─── Report generator class ───────────────────────────────────────────────────
 
+// Map from kebab-case filename slug back to FoundationReportType
+const SLUG_TO_REPORT_TYPE: Record<string, FoundationReportType> = {
+  "monitoring-periodic": "MONITORING_PERIODIC",
+  "monitoring": "MONITORING_PERIODIC",
+  "baseline-environmental": "BASELINE_ENVIRONMENTAL",
+  "seasonal-comparison": "SEASONAL_COMPARISON",
+  "annual-summary": "ANNUAL_SUMMARY",
+  "restoration-progress": "RESTORATION_PROGRESS",
+  "verifier-assessment": "VERIFIER_ASSESSMENT",
+};
+
+function slugToReportType(slug: string): FoundationReportType {
+  return SLUG_TO_REPORT_TYPE[slug] ?? "MONITORING_PERIODIC";
+}
+
 export class ReportGeneratorService {
   /** In-memory store for non-DB mode */
   private memoryStore = new Map<string, GeneratedReportRecord[]>();
+  private diskScanDone = false;
+
+  /**
+   * Scan mrv-service/reports/ on startup and repopulate memoryStore from
+   * existing HTML files. This recovers report metadata after a server restart.
+   */
+  async initFromDisk(): Promise<void> {
+    if (this.diskScanDone || isDbMode()) return;
+    this.diskScanDone = true;
+
+    if (!existsSync(REPORTS_BASE_DIR)) return;
+
+    try {
+      const projectDirs = await readdir(REPORTS_BASE_DIR);
+      for (const projectId of projectDirs) {
+        const projectDir = path.join(REPORTS_BASE_DIR, projectId);
+        const dirStat = await stat(projectDir).catch(() => null);
+        if (!dirStat?.isDirectory()) continue;
+
+        const files = await readdir(projectDir);
+        const htmlFiles = files.filter((f) => f.endsWith(".html"));
+
+        for (const htmlFile of htmlFiles) {
+          const stem = htmlFile.replace(/\.html$/, "");
+          // stem = {projectId}-{type-slug}-v{version}
+          const vMatch = stem.match(/-v(\d+)$/);
+          if (!vMatch) continue;
+          const version = parseInt(vMatch[1], 10);
+          const withoutVersion = stem.replace(/-v\d+$/, "");
+          const typeSlug = withoutVersion.replace(`${projectId}-`, "");
+          const reportType = slugToReportType(typeSlug);
+
+          const htmlPath = path.join(projectDir, htmlFile);
+          const pdfPath = path.join(projectDir, `${stem}.pdf`);
+
+          const existing = this.memoryStore.get(projectId) ?? [];
+          if (existing.some((r) => r.id === stem)) continue;
+
+          const fileStat = await stat(htmlPath).catch(() => null);
+          const record: GeneratedReportRecord = {
+            id: stem,
+            projectId,
+            reportType,
+            version,
+            title: `${reportType.replace(/_/g, " ")} Report v${version}`,
+            status: "generated",
+            filePathPdf: existsSync(pdfPath) ? pdfPath : "",
+            filePathHtml: htmlPath,
+            contentHash: "",
+            pdfRendered: false,
+            fileSizeBytes: fileStat?.size ?? 0,
+            metadata: { recoveredFromDisk: true },
+            generatedAt: fileStat?.mtime.toISOString() ?? new Date().toISOString(),
+          };
+
+          existing.unshift(record);
+          this.memoryStore.set(projectId, existing);
+        }
+      }
+      console.log(`${LOG} Disk scan complete — recovered reports for ${this.memoryStore.size} projects`);
+    } catch (err: unknown) {
+      console.warn(`${LOG} Disk scan failed:`, err instanceof Error ? err.message : err);
+    }
+  }
 
   // ── Main entry-point ────────────────────────────────────────────────────────
 
@@ -304,9 +384,31 @@ export class ReportGeneratorService {
     return record;
   }
 
+  // ── Get latest HTML path (public — no DB dependency) ─────────────────────
+
+  async getLatestHtmlPath(projectId: string): Promise<string | null> {
+    await this.initFromDisk();
+    const reports = await this.listReports(projectId);
+    for (const r of reports) {
+      if (r.filePathHtml && existsSync(r.filePathHtml)) return r.filePathHtml;
+    }
+    // Fallback: scan project dir directly
+    const projectDir = path.join(REPORTS_BASE_DIR, projectId);
+    if (!existsSync(projectDir)) return null;
+    try {
+      const files = (await readdir(projectDir)).filter((f) => f.endsWith(".html"));
+      if (files.length === 0) return null;
+      files.sort().reverse(); // latest version last alphabetically
+      return path.join(projectDir, files[0]);
+    } catch {
+      return null;
+    }
+  }
+
   // ── List ──────────────────────────────────────────────────────────────────
 
   async listReports(projectId: string): Promise<GeneratedReportRecord[]> {
+    if (!isDbMode()) await this.initFromDisk();
     if (!isDbMode()) {
       return this.memoryStore.get(projectId) ?? [];
     }

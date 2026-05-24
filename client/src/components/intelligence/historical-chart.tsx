@@ -1,10 +1,10 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area, ScatterChart, Scatter } from 'recharts';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { intelligenceApi } from '@/lib/intelligence-api';
-import { Loader2 } from 'lucide-react';
+import { Loader2, TrendingUp, Activity } from 'lucide-react';
 
 interface IndicatorPoint {
   date: string;
@@ -71,38 +71,52 @@ export function HistoricalChart({ projectId }: { projectId: string }) {
             Unable to load historical data. Please try again later.
           </div>
         ) : chartData.length === 0 ? (
-          <div className="h-[300px] flex items-center justify-center text-muted-foreground">
-            No historical data available. Run MRV analysis to populate historical observations.
+          <div className="h-[300px] flex flex-col items-center justify-center text-muted-foreground gap-3">
+            <Activity className="w-10 h-10 opacity-20" />
+            <p className="text-sm text-center">No historical data yet.<br />Trigger an MRV analysis above to populate this chart.</p>
+          </div>
+        ) : chartData.length === 1 ? (
+          // Single observation — show as a metric card rather than a useless line chart
+          <div className="h-[300px] flex flex-col items-center justify-center gap-4">
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-xs uppercase tracking-widest text-muted-foreground font-semibold">{indicator.toUpperCase()} — Baseline Reading</span>
+              <span className="text-5xl font-bold tabular-nums text-cyan-500">{chartData[0].value.toFixed(3)}</span>
+              <span className="text-xs text-muted-foreground">{chartData[0].date}</span>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground border rounded-full px-3 py-1">
+              <TrendingUp className="w-3 h-3" />
+              Baseline established — run another MRV cycle to see trend
+            </div>
           </div>
         ) : (
           <div className="h-[300px] w-full mt-4">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.2} vertical={false} />
-                <XAxis 
-                  dataKey="date" 
-                  tick={{ fontSize: 12 }} 
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 12 }}
                   tickMargin={10}
                   axisLine={false}
                   tickLine={false}
                 />
-                <YAxis 
+                <YAxis
                   domain={['auto', 'auto']}
                   tick={{ fontSize: 12 }}
                   axisLine={false}
                   tickLine={false}
                   tickFormatter={(val) => val.toFixed(2)}
                 />
-                <Tooltip 
+                <Tooltip
                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
                   formatter={(value: number) => [value.toFixed(3), indicator.toUpperCase()]}
                   labelStyle={{ fontWeight: 'bold', marginBottom: '4px' }}
                 />
                 <Area type="monotone" dataKey="value" stroke="none" fill="#67e8f9" fillOpacity={0.1} />
-                <Line 
-                  type="monotone" 
-                  dataKey="value" 
-                  stroke="#06b6d4" 
+                <Line
+                  type="monotone"
+                  dataKey="value"
+                  stroke="#06b6d4"
                   strokeWidth={3}
                   dot={{ r: 4, strokeWidth: 2 }}
                   activeDot={{ r: 6, strokeWidth: 0 }}

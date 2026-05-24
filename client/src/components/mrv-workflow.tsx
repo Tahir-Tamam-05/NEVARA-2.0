@@ -31,9 +31,9 @@ interface MRVWorkflowProps {
 const WORKFLOW_STEPS = [
   { id: 1, label: 'GIS Submitted',    description: 'Land boundary defined',     icon: MapPin     },
   { id: 2, label: 'MRV Analysis',     description: 'Satellite data processed',  icon: Activity   },
-  { id: 3, label: 'Score Generated',  description: 'Carbon trust score ready',  icon: FileCheck  },
+  { id: 3, label: 'Score Generated',  description: 'Ecological trust score ready',  icon: FileCheck  },
   { id: 4, label: 'Verifier Review',  description: 'Manual verification',        icon: Eye        },
-  { id: 5, label: 'Approved & Minted', description: 'Credits issued',            icon: ShieldCheck },
+  { id: 5, label: 'Approved & Verified', description: 'Monitoring completed',     icon: ShieldCheck },
 ];
 
 export function MRVWorkflow({ project, className, compact = false, onStart }: MRVWorkflowProps) {
@@ -165,7 +165,7 @@ export function MRVWorkflow({ project, className, compact = false, onStart }: MR
           {trustScore !== null && (
             <div className="rounded-md bg-white border border-teal-100 p-2.5 col-span-2">
               <p className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider flex items-center gap-1">
-                <TrendingUp className="h-3 w-3" /> Carbon Trust Score
+                <TrendingUp className="h-3 w-3" /> Ecological Trust Score
               </p>
               <div className="flex items-end gap-2 mt-0.5">
                 <p className="text-2xl font-bold text-emerald-700">{trustScore}</p>

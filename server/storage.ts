@@ -1,8 +1,9 @@
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
-import type { User, InsertUser, Project, InsertProject, Transaction, Block, CreditTransaction, RewardTransaction, MrvScore, NdviMeasurement, MrvAuditLog } from "@shared/schema";
-import { users, projects, transactions, blocks, creditTransactions, rewardTransactions, mrvScores, ndviMeasurements, mrvAuditLog } from "@shared/schema";
+import type { User, InsertUser, Project, InsertProject, MrvScore, NdviMeasurement, MrvAuditLog, AnalysisRun } from "@shared/schema";
+import { users, projects, mrvScores, ndviMeasurements, mrvAuditLog, analysisRuns } from "@shared/schema";
 import { eq, desc, sql } from "drizzle-orm";
+import type { AnalysisRunRecord, EvidenceRunStatus } from "./evidence/evidenceTypes";
 
 // Type for project creation with calculated carbon values
 export type InsertProjectWithCarbon = InsertProject & {
@@ -31,42 +32,10 @@ export interface IStorage {
   createProject(project: InsertProjectWithCarbon): Promise<Project>;
   updateProject(id: string, updates: Partial<Project>): Promise<Project | undefined>;
 
-  // Transactions
-  getTransaction(id: string): Promise<Transaction | undefined>;
-  getTransactionByTxId(txId: string): Promise<Transaction | undefined>;
-  getTransactionsByUserId(userId: string): Promise<Transaction[]>;
-  getTransactionsByBlockId(blockId: string): Promise<Transaction[]>;
-  getAllTransactions(): Promise<Transaction[]>;
-  createTransaction(transaction: Omit<Transaction, 'id'>): Promise<Transaction>;
-  updateTransaction(id: string, updates: Partial<Transaction>): Promise<Transaction | undefined>;
-
-  // Blocks
-  getBlock(id: string): Promise<Block | undefined>;
-  getBlockByHash(blockHash: string): Promise<Block | undefined>;
-  getBlockByIndex(index: number): Promise<Block | undefined>;
-  getAllBlocks(): Promise<Block[]>;
-  getLastBlock(): Promise<Block | undefined>;
-  createBlock(block: Omit<Block, 'id'>): Promise<Block>;
-
-  // Credit Transactions
-  getCreditTransaction(id: string): Promise<CreditTransaction | undefined>;
-  getAllCreditTransactions(): Promise<CreditTransaction[]>;
-  getCreditTransactionsByBuyerId(buyerId: string): Promise<CreditTransaction[]>;
-  getCreditTransactionsByContributorId(contributorId: string): Promise<CreditTransaction[]>;
-  createCreditTransaction(transaction: Omit<CreditTransaction, 'id'>): Promise<CreditTransaction>;
-  updateCreditTransaction(id: string, updates: Partial<CreditTransaction>): Promise<CreditTransaction | undefined>;
-  purchaseCredits(buyerId: string, contributorId: string, projectId: string, credits: number, amount: number, idempotencyKey?: string): Promise<{ buyer: User; contributor: User; project: Project; transaction: CreditTransaction }>;
-  reverseRewardsForTransaction(transactionId: string): Promise<{ reversed: boolean; buyerId: string; contributorId: string }>;
-
   // Admin Ledger & Governance
-  getTopBuyers(): Promise<any[]>;
   getTopContributors(): Promise<any[]>;
-  getAdminLedger(): Promise<any[]>;
   issueWarning(data: { contributorId: string; message: string; severity: string }): Promise<any>;
   getWarningsByContributorId(contributorId: string): Promise<any[]>;
-  setMintingStatus(enabled: boolean): Promise<void>;
-  getMintingStatus(): Promise<boolean>;
-  rollbackAction(data: { adminId: string; targetId: string; type: string; reason: string }): Promise<void>;
 
   // MRV System
   getMrvScore(projectId: string): Promise<MrvScore | undefined>;
@@ -74,27 +43,23 @@ export interface IStorage {
   createNdviMeasurement(data: any): Promise<NdviMeasurement>;
   getNdviMeasurements(projectId: string): Promise<NdviMeasurement[]>;
   updateProjectMrvStatus(projectId: string, status: string): Promise<void>;
+
+  // Evidence Package — Analysis Runs
+  createAnalysisRun(data: { runId: string; projectId: string; evidencePath?: string }): Promise<AnalysisRunRecord>;
+  getAnalysisRun(runId: string): Promise<AnalysisRunRecord | undefined>;
+  getAnalysisRunsByProject(projectId: string): Promise<AnalysisRunRecord[]>;
+  updateAnalysisRun(runId: string, updates: { status?: EvidenceRunStatus; completedAt?: Date; evidencePath?: string }): Promise<void>;
 }
 
 export class MemStorage implements IStorage {
   private users: Map<string, User>;
   private projects: Map<string, Project>;
-  private transactions: Map<string, Transaction>;
-  private blocks: Map<string, Block>;
-  private creditTransactions: Map<string, CreditTransaction>;
-  private systemSettings: { mintingEnabled: boolean };
   private warnings: Map<string, any>;
-  private rollbacks: Map<string, any>;
 
   constructor() {
     this.users = new Map();
     this.projects = new Map();
-    this.transactions = new Map();
-    this.blocks = new Map();
-    this.creditTransactions = new Map();
     this.warnings = new Map();
-    this.rollbacks = new Map();
-    this.systemSettings = { mintingEnabled: true };
     this.initializeData();
   }
 
@@ -149,7 +114,7 @@ export class MemStorage implements IStorage {
       name: 'Bob Smith',
       email: 'bob@bluecarbon.com',
       password: bcrypt.hashSync('password123', 12),
-      role: 'buyer',
+      role: 'contributor',
       username: 'bob',
       location: 'New York, USA',
       creditsPurchased: 0,
@@ -245,17 +210,17 @@ export class MemStorage implements IStorage {
       status: "pending",
       verifierId: null,
       rejectionReason: null,
-      clarificationNote: null, // Task 2.1: Initialize clarification note
+      clarificationNote: null,
       proofFileUrl: insertProject.proofFileUrl || null,
       plantationType: insertProject.plantationType || null,
       landBoundary: insertProject.landBoundary || null,
       polygon: null,
-      centroid: null,
-      bbox: null,
-      areaHectares: null,
-      perimeterKm: null,
-      country: null,
-      adminRegion: null,
+      centroid: (insertProject as any).centroid ?? null,
+      bbox: (insertProject as any).bbox ?? null,
+      areaHectares: (insertProject as any).areaHectares ?? null,
+      perimeterKm: (insertProject as any).perimeterKm ?? null,
+      country: (insertProject as any).country ?? null,
+      adminRegion: (insertProject as any).adminRegion ?? null,
       timezone: null,
       monitoringFrequency: null,
       nextMonitoringDue: null,
@@ -263,7 +228,7 @@ export class MemStorage implements IStorage {
       registryId: null,
       archivedAt: null,
       mrvStatus: insertProject.mrvStatus ?? "NONE",
-      creditsEarned: 0, // Credits start at 0, will be set to lifetimeCO2 when verified
+      creditsEarned: 0,
       submittedAt: new Date(),
       isListed: true,
       deletedAt: null,
@@ -281,284 +246,7 @@ export class MemStorage implements IStorage {
     return updated;
   }
 
-  async getTransaction(id: string): Promise<Transaction | undefined> {
-    return this.transactions.get(id);
-  }
 
-  async getTransactionByTxId(txId: string): Promise<Transaction | undefined> {
-    return Array.from(this.transactions.values()).find((tx) => tx.txId === txId);
-  }
-
-  async getTransactionsByUserId(userId: string): Promise<Transaction[]> {
-    return Array.from(this.transactions.values()).filter((tx) => tx.to === userId);
-  }
-
-  async getTransactionsByBlockId(blockId: string): Promise<Transaction[]> {
-    return Array.from(this.transactions.values()).filter((tx) => tx.blockId === blockId);
-  }
-
-  async getAllTransactions(): Promise<Transaction[]> {
-    return Array.from(this.transactions.values());
-  }
-
-  async createTransaction(transaction: Omit<Transaction, 'id'>): Promise<Transaction> {
-    const id = randomUUID();
-    const tx: Transaction = { ...transaction, id };
-    this.transactions.set(id, tx);
-    return tx;
-  }
-
-  async updateTransaction(id: string, updates: Partial<Transaction>): Promise<Transaction | undefined> {
-    const tx = this.transactions.get(id);
-    if (!tx) return undefined;
-    const updated = { ...tx, ...updates };
-    this.transactions.set(id, updated);
-    return updated;
-  }
-
-  async getBlock(id: string): Promise<Block | undefined> {
-    return this.blocks.get(id);
-  }
-
-  async getBlockByHash(blockHash: string): Promise<Block | undefined> {
-    return Array.from(this.blocks.values()).find((block) => block.blockHash === blockHash);
-  }
-
-  async getBlockByIndex(index: number): Promise<Block | undefined> {
-    return Array.from(this.blocks.values()).find((block) => block.index === index);
-  }
-
-  async getAllBlocks(): Promise<Block[]> {
-    return Array.from(this.blocks.values()).sort((a, b) => a.index - b.index);
-  }
-
-  async getLastBlock(): Promise<Block | undefined> {
-    const blocks = await this.getAllBlocks();
-    return blocks[blocks.length - 1];
-  }
-
-  async createBlock(block: Omit<Block, 'id'>): Promise<Block> {
-    const id = randomUUID();
-    const newBlock: Block = { ...block, id };
-    this.blocks.set(id, newBlock);
-    return newBlock;
-  }
-
-  async getCreditTransaction(id: string): Promise<CreditTransaction | undefined> {
-    return this.creditTransactions.get(id);
-  }
-
-  async getAllCreditTransactions(): Promise<CreditTransaction[]> {
-    return Array.from(this.creditTransactions.values());
-  }
-
-  async getCreditTransactionsByBuyerId(buyerId: string): Promise<CreditTransaction[]> {
-    return Array.from(this.creditTransactions.values())
-      .filter((tx) => tx.buyerId === buyerId)
-      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  }
-
-  async getCreditTransactionsByContributorId(contributorId: string): Promise<CreditTransaction[]> {
-    return Array.from(this.creditTransactions.values())
-      .filter((tx) => tx.contributorId === contributorId)
-      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  }
-
-  async createCreditTransaction(transaction: Omit<CreditTransaction, 'id'>): Promise<CreditTransaction> {
-    const id = randomUUID();
-    // Ensure certificateStatus is set (Task 3.1)
-    const tx: CreditTransaction = {
-      ...transaction,
-      id,
-      certificateStatus: transaction.certificateStatus || 'valid'
-    };
-    this.creditTransactions.set(id, tx);
-    return tx;
-  }
-
-  async updateCreditTransaction(id: string, updates: Partial<CreditTransaction>): Promise<CreditTransaction | undefined> {
-    const existing = this.creditTransactions.get(id);
-    if (!existing) return undefined;
-    const updated = { ...existing, ...updates };
-    this.creditTransactions.set(id, updated);
-    return updated;
-  }
-
-  async purchaseCredits(
-    buyerId: string,
-    contributorId: string,
-    projectId: string,
-    credits: number,
-    amount: number,
-    idempotencyKey?: string
-  ): Promise<{ buyer: User; contributor: User; project: Project; transaction: CreditTransaction }> {
-    // Check for duplicate request using idempotency key
-    if (idempotencyKey) {
-      for (const tx of this.creditTransactions.values()) {
-        if (tx.idempotencyKey === idempotencyKey) {
-          // Return existing transaction without re-issuing rewards
-          const existingBuyer = this.users.get(buyerId);
-          const existingContributor = this.users.get(contributorId);
-          const existingProject = this.projects.get(projectId);
-          if (!existingBuyer || !existingContributor || !existingProject) {
-            throw new Error('Transaction data not found');
-          }
-          console.log(`[MEM_STORAGE_DEBUG] Duplicate request detected for idempotencyKey: ${idempotencyKey}. Returning existing transaction.`);
-          return {
-            buyer: existingBuyer,
-            contributor: existingContributor,
-            project: existingProject,
-            transaction: tx,
-          };
-        }
-      }
-    }
-
-    // Get buyer, contributor, and project
-    const buyer = this.users.get(buyerId);
-    const contributor = this.users.get(contributorId);
-    const project = this.projects.get(projectId);
-
-    if (!buyer || buyer.role !== 'buyer') {
-      throw new Error('Invalid buyer');
-    }
-    if (!contributor || contributor.role !== 'contributor') {
-      throw new Error('Invalid contributor');
-    }
-    if (!project) {
-      throw new Error('Project not found');
-    }
-    if (project.userId !== contributorId) {
-      throw new Error('Project does not belong to this contributor');
-    }
-    if (project.status !== 'verified') {
-      throw new Error('Project must be verified to purchase credits');
-    }
-    if (credits <= 0) {
-      throw new Error('Credits must be positive');
-    }
-    if ((project.creditsEarned || 0) < credits) {
-      throw new Error('Insufficient credits available');
-    }
-
-    // Atomically update balances
-    const updatedProject = {
-      ...project,
-      creditsEarned: (project.creditsEarned || 0) - credits,
-    };
-    const updatedBuyer = {
-      ...buyer,
-      creditsPurchased: (buyer.creditsPurchased || 0) + credits,
-    };
-
-    // Create transaction record
-    const transaction: CreditTransaction = {
-      id: randomUUID(),
-      idempotencyKey: idempotencyKey || null,
-      buyerId,
-      contributorId,
-      projectId,
-      credits,
-      amount: amount || 0,
-      timestamp: new Date(),
-      certificateStatus: 'valid' as any, // Task 3.1: Default status
-    };
-
-    // Add to ledger (Task: Admin Ledger)
-    const ledgerTx: any = {
-      id: randomUUID(),
-      txId: `TX-${Date.now()}`,
-      from: buyerId,
-      to: contributorId,
-      credits,
-      projectId,
-      timestamp: new Date(),
-      proofHash: 'N/A',
-      type: 'Buy',
-      buyerId,
-      contributorId,
-      status: 'Completed'
-    };
-    this.transactions.set(ledgerTx.id, ledgerTx);
-
-    // Calculate Blue Points: 20 BP for contributor, 5 BP for buyer
-    const contributorPointsEarned = (Number(credits) || 0) * 20;
-    const buyerPointsEarned = (Number(credits) || 0) * 5;
-
-    const updatedBuyerWithPoints = {
-      ...updatedBuyer,
-      rewardPoints: Number(buyer.rewardPoints || 0) + buyerPointsEarned,
-    };
-    const updatedContributorWithPoints = {
-      ...contributor,
-      rewardPoints: Number(contributor.rewardPoints || 0) + contributorPointsEarned,
-    };
-
-    // Persist changes
-    this.projects.set(projectId, updatedProject);
-    this.users.set(buyerId, updatedBuyerWithPoints);
-    this.users.set(contributorId, updatedContributorWithPoints);
-    this.creditTransactions.set(transaction.id, transaction);
-
-    console.log(`[MEM_STORAGE_DEBUG] Updated rewardPoints: Buyer=${updatedBuyerWithPoints.rewardPoints}, Contributor=${updatedContributorWithPoints.rewardPoints}`);
-
-    return {
-      buyer: updatedBuyerWithPoints,
-      contributor: updatedContributorWithPoints,
-      project: updatedProject,
-      transaction,
-    };
-  }
-
-  // Reverse rewards for a credit transaction (internal method)
-  async reverseRewardsForTransaction(transactionId: string): Promise<{ reversed: boolean; buyerId: string; contributorId: string }> {
-    // Find the credit transaction
-    const creditTx = this.creditTransactions.get(transactionId);
-    if (!creditTx) {
-      return { reversed: false, buyerId: '', contributorId: '' };
-    }
-
-    const buyerId = creditTx.buyerId;
-    const contributorId = creditTx.contributorId;
-
-    // Calculate points to reverse (same as original purchase)
-    const buyerPointsToReverse = (creditTx.credits || 0) * 5;
-    const contributorPointsToReverse = (creditTx.credits || 0) * 20;
-
-    // Reverse buyer's reward points
-    const buyer = this.users.get(buyerId);
-    if (buyer) {
-      this.users.set(buyerId, {
-        ...buyer,
-        rewardPoints: Math.max(0, (buyer.rewardPoints || 0) - buyerPointsToReverse),
-      });
-    }
-
-    // Reverse contributor's reward points
-    const contributor = this.users.get(contributorId);
-    if (contributor) {
-      this.users.set(contributorId, {
-        ...contributor,
-        rewardPoints: Math.max(0, (contributor.rewardPoints || 0) - contributorPointsToReverse),
-      });
-    }
-
-    console.log(`[MEM_STORAGE_DEBUG] Reversed rewards for transaction: ${transactionId}`);
-    return { reversed: true, buyerId, contributorId };
-  }
-
-  async getTopBuyers(): Promise<any[]> {
-    const buyerMap = new Map<string, any>();
-    for (const tx of this.creditTransactions.values()) {
-      const buyer = this.users.get(tx.buyerId);
-      if (!buyer) continue;
-      const stats = buyerMap.get(tx.buyerId) || { id: tx.buyerId, name: buyer.name, credits: 0, amount: 0 };
-      stats.credits += tx.credits;
-      stats.amount += tx.amount || 0;
-      buyerMap.set(tx.buyerId, stats);
-    }
-    return Array.from(buyerMap.values()).sort((a, b) => b.credits - a.credits);
-  }
 
   async getTopContributors(): Promise<any[]> {
     const contributorMap = new Map<string, any>();
@@ -571,10 +259,6 @@ export class MemStorage implements IStorage {
     return Array.from(contributorMap.values()).sort((a, b) => b.credits - a.credits);
   }
 
-  async getAdminLedger(): Promise<any[]> {
-    return Array.from(this.transactions.values()).sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  }
-
   async issueWarning(data: { contributorId: string; message: string; severity: string }): Promise<any> {
     const id = randomUUID();
     const warning = { ...data, id, date: new Date() };
@@ -584,25 +268,6 @@ export class MemStorage implements IStorage {
 
   async getWarningsByContributorId(contributorId: string): Promise<any[]> {
     return Array.from(this.warnings.values()).filter(w => w.contributorId === contributorId);
-  }
-
-  async setMintingStatus(enabled: boolean): Promise<void> {
-    this.systemSettings.mintingEnabled = enabled;
-  }
-
-  async getMintingStatus(): Promise<boolean> {
-    return this.systemSettings.mintingEnabled;
-  }
-
-  async rollbackAction(data: { adminId: string; targetId: string; type: string; reason: string }): Promise<void> {
-    const id = randomUUID();
-    const rollback = { ...data, id, timestamp: new Date() };
-    this.rollbacks.set(id, rollback);
-    // Logic for actual rollback would go here (e.g. updating transaction status)
-    const tx = this.transactions.get(data.targetId) || Array.from(this.transactions.values()).find(t => t.id === data.targetId || t.txId === data.targetId);
-    if (tx) {
-      tx.status = 'Rolled Back';
-    }
   }
 
   // MRV System (MemStorage stubs)
@@ -645,6 +310,41 @@ export class MemStorage implements IStorage {
     const project = this.projects.get(projectId);
     if (project) {
       project.mrvStatus = status;
+    }
+  }
+
+  // Analysis Runs (MemStorage)
+  private memAnalysisRuns = new Map<string, AnalysisRunRecord>();
+
+  async createAnalysisRun(data: { runId: string; projectId: string; evidencePath?: string }): Promise<AnalysisRunRecord> {
+    const record: AnalysisRunRecord = {
+      id: randomUUID(),
+      runId: data.runId,
+      projectId: data.projectId,
+      status: "created",
+      startedAt: new Date(),
+      completedAt: null,
+      evidencePath: data.evidencePath ?? null,
+      createdAt: new Date(),
+    };
+    this.memAnalysisRuns.set(data.runId, record);
+    return record;
+  }
+
+  async getAnalysisRun(runId: string): Promise<AnalysisRunRecord | undefined> {
+    return this.memAnalysisRuns.get(runId);
+  }
+
+  async getAnalysisRunsByProject(projectId: string): Promise<AnalysisRunRecord[]> {
+    return Array.from(this.memAnalysisRuns.values())
+      .filter((r) => r.projectId === projectId)
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
+  }
+
+  async updateAnalysisRun(runId: string, updates: { status?: EvidenceRunStatus; completedAt?: Date; evidencePath?: string }): Promise<void> {
+    const record = this.memAnalysisRuns.get(runId);
+    if (record) {
+      Object.assign(record, updates);
     }
   }
 }
@@ -763,8 +463,15 @@ export class DbStorage implements IStorage {
       ["submittedAt", "submitted_at", submittedAt],
       ["landBoundary", "land_boundary", insertProject.landBoundary ?? null],
       ["proofFileUrl", "proof_file_url", insertProject.proofFileUrl || null],
-      ["monitoringFrequency", "monitoring_frequency", insertProject.monitoringFrequency ?? null],
+      ["monitoringFrequency", "monitoring_frequency", (insertProject as any).monitoringFrequency ?? null],
       ["mrvStatus", "mrv_status", (insertProject as any).mrvStatus ?? "NONE"],
+      // GIS enrichment columns
+      ["areaHectares", "area_hectares", (insertProject as any).areaHectares ?? null],
+      ["perimeterKm", "perimeter_km", (insertProject as any).perimeterKm ?? null],
+      ["centroid", "centroid", (insertProject as any).centroid ?? null],
+      ["bbox", "bbox", (insertProject as any).bbox ?? null],
+      ["country", "country", (insertProject as any).country ?? null],
+      ["adminRegion", "admin_region", (insertProject as any).adminRegion ?? null],
     ];
 
     const requiredDbColumns = [
@@ -1029,78 +736,7 @@ export class DbStorage implements IStorage {
       .where(eq(projects.id, projectId));
   }
 
-  async getTransaction(id: string): Promise<Transaction | undefined> {
-    const [transaction] = await this.db.select().from(transactions).where(eq(transactions.id, id));
-    return transaction || undefined;
-  }
 
-  async getTransactionByTxId(txId: string): Promise<Transaction | undefined> {
-    const [transaction] = await this.db.select().from(transactions).where(eq(transactions.txId, txId));
-    return transaction || undefined;
-  }
-
-  async getTransactionsByUserId(userId: string): Promise<Transaction[]> {
-    return await this.db.select().from(transactions).where(eq(transactions.to, userId));
-  }
-
-  async getTransactionsByBlockId(blockId: string): Promise<Transaction[]> {
-    return await this.db.select().from(transactions).where(eq(transactions.blockId, blockId));
-  }
-
-  async getAllTransactions(): Promise<Transaction[]> {
-    return await this.db.select().from(transactions);
-  }
-
-  async createTransaction(transaction: Omit<Transaction, 'id'>): Promise<Transaction> {
-    const id = randomUUID();
-    const [tx] = await this.db
-      .insert(transactions)
-      .values({ ...transaction, id })
-      .returning();
-    return tx;
-  }
-
-  async updateTransaction(id: string, updates: Partial<Transaction>): Promise<Transaction | undefined> {
-    const [updated] = await this.db
-      .update(transactions)
-      .set(updates)
-      .where(eq(transactions.id, id))
-      .returning();
-    return updated || undefined;
-  }
-
-  async getBlock(id: string): Promise<Block | undefined> {
-    const [block] = await this.db.select().from(blocks).where(eq(blocks.id, id));
-    return block || undefined;
-  }
-
-  async getBlockByHash(blockHash: string): Promise<Block | undefined> {
-    const [block] = await this.db.select().from(blocks).where(eq(blocks.blockHash, blockHash));
-    return block || undefined;
-  }
-
-  async getBlockByIndex(index: number): Promise<Block | undefined> {
-    const [block] = await this.db.select().from(blocks).where(eq(blocks.index, index));
-    return block || undefined;
-  }
-
-  async getAllBlocks(): Promise<Block[]> {
-    return await this.db.select().from(blocks).orderBy(blocks.index);
-  }
-
-  async getLastBlock(): Promise<Block | undefined> {
-    const [block] = await this.db.select().from(blocks).orderBy(desc(blocks.index)).limit(1);
-    return block || undefined;
-  }
-
-  async createBlock(block: Omit<Block, 'id'>): Promise<Block> {
-    const id = randomUUID();
-    const [newBlock] = await this.db
-      .insert(blocks)
-      .values({ ...block, id })
-      .returning();
-    return newBlock;
-  }
 
   async updateUser(id: string, updates: Partial<User>): Promise<User | undefined> {
     const [updated] = await this.db
@@ -1111,318 +747,7 @@ export class DbStorage implements IStorage {
     return updated || undefined;
   }
 
-  async getCreditTransaction(id: string): Promise<CreditTransaction | undefined> {
-    const [tx] = await this.db
-      .select()
-      .from(creditTransactions)
-      .where(eq(creditTransactions.id, id));
-    return tx || undefined;
-  }
 
-  async getAllCreditTransactions(): Promise<CreditTransaction[]> {
-    return await this.db
-      .select()
-      .from(creditTransactions)
-      .orderBy(desc(creditTransactions.timestamp));
-  }
-
-  async getCreditTransactionsByBuyerId(buyerId: string): Promise<CreditTransaction[]> {
-    return await this.db
-      .select()
-      .from(creditTransactions)
-      .where(eq(creditTransactions.buyerId, buyerId))
-      .orderBy(desc(creditTransactions.timestamp));
-  }
-
-  async getCreditTransactionsByContributorId(contributorId: string): Promise<CreditTransaction[]> {
-    return await this.db
-      .select()
-      .from(creditTransactions)
-      .where(eq(creditTransactions.contributorId, contributorId))
-      .orderBy(desc(creditTransactions.timestamp));
-  }
-
-  async createCreditTransaction(transaction: Omit<CreditTransaction, 'id'>): Promise<CreditTransaction> {
-    const id = randomUUID();
-    const [tx] = await this.db
-      .insert(creditTransactions)
-      .values({ ...transaction, id, certificateStatus: transaction.certificateStatus || 'valid' })
-      .returning();
-    return tx;
-  }
-
-  async updateCreditTransaction(id: string, updates: Partial<CreditTransaction>): Promise<CreditTransaction | undefined> {
-    const [tx] = await this.db
-      .update(creditTransactions)
-      .set(updates)
-      .where(eq(creditTransactions.id, id))
-      .returning();
-    return tx;
-  }
-
-  async purchaseCredits(
-    buyerId: string,
-    contributorId: string,
-    projectId: string,
-    credits: number,
-    amount: number,
-    idempotencyKey?: string
-  ): Promise<{ buyer: User; contributor: User; project: Project; transaction: CreditTransaction }> {
-    // Get buyer, contributor, and project (validation only - not in transaction)
-    const [buyer] = await this.db.select().from(users).where(eq(users.id, buyerId));
-    const [contributor] = await this.db.select().from(users).where(eq(users.id, contributorId));
-    const [project] = await this.db.select().from(projects).where(eq(projects.id, projectId));
-
-    if (!buyer || buyer.role !== 'buyer') {
-      throw new Error('Invalid buyer');
-    }
-    if (!contributor || contributor.role !== 'contributor') {
-      throw new Error('Invalid contributor');
-    }
-    if (!project) {
-      throw new Error('Project not found');
-    }
-    if (project.userId !== contributorId) {
-      throw new Error('Project does not belong to this contributor');
-    }
-    if (project.status !== 'verified') {
-      throw new Error('Project must be verified to purchase credits');
-    }
-    if (credits <= 0) {
-      throw new Error('Credits must be positive');
-    }
-
-    // PART 3 & 4: Wrap ALL database mutations in a transaction for atomicity
-    // Credit validation and deduction happen INSIDE the transaction with row-level locking
-    const result = await this.db.transaction(async (tx: any) => {
-      // Fetch project with FOR UPDATE to lock the row (prevents race conditions)
-      const [lockedProject] = await tx
-        .select()
-        .from(projects)
-        .where(eq(projects.id, projectId))
-        .forUpdate();
-
-      // PART 4: Validate credit availability INSIDE transaction
-      if (!lockedProject || (lockedProject.creditsEarned || 0) < credits) {
-        throw new Error('Insufficient credits available');
-      }
-
-      // Attempt to insert transaction record first (for atomic idempotency)
-      const transactionId = randomUUID();
-
-      try {
-        const [createdTransaction] = await tx
-          .insert(creditTransactions)
-          .values({
-            id: transactionId,
-            idempotencyKey: idempotencyKey || null,
-            buyerId,
-            contributorId,
-            projectId,
-            credits,
-            amount: amount || 0,
-            timestamp: new Date(),
-          })
-          .returning();
-
-        // Add to ledger
-        await tx
-          .insert(transactions)
-          .values({
-            id: randomUUID(),
-            txId: `TX-${Date.now()}`,
-            from: buyerId,
-            to: contributorId,
-            credits,
-            projectId,
-            timestamp: new Date(),
-            proofHash: 'N/A',
-            type: 'Buy',
-            buyerId,
-            contributorId,
-            status: 'Completed'
-          });
-
-        // PART 4: Safe credit deduction inside transaction (uses locked row value)
-        const [updatedProject] = await tx
-          .update(projects)
-          .set({ creditsEarned: (lockedProject.creditsEarned || 0) - credits })
-          .where(eq(projects.id, projectId))
-          .returning();
-
-        // Update buyer credits and reward points (5 BP/credit)
-        const [updatedBuyer] = await tx
-          .update(users)
-          .set({
-            creditsPurchased: sql`COALESCE(${users.creditsPurchased}, 0) + ${credits}`,
-            rewardPoints: sql`COALESCE(${users.rewardPoints}, 0) + ${credits * 5}`
-          })
-          .where(eq(users.id, buyerId))
-          .returning();
-
-        // Update contributor reward points (20 BP/credit)
-        const [updatedContributor] = await tx
-          .update(users)
-          .set({
-            rewardPoints: sql`COALESCE(${users.rewardPoints}, 0) + ${credits * 20}`
-          })
-          .where(eq(users.id, contributorId))
-          .returning();
-
-        // Insert reward transaction record for buyer (5 BP)
-        const buyerPoints = credits * 5;
-        await tx
-          .insert(rewardTransactions)
-          .values({
-            id: randomUUID(),
-            userId: buyerId,
-            points: buyerPoints,
-            type: "EARNED",
-            role: "BUYER",
-            sourceTransactionId: createdTransaction.id,
-            createdAt: new Date(),
-          });
-
-        // Insert reward transaction record for contributor (20 BP)
-        const contributorPoints = credits * 20;
-        await tx
-          .insert(rewardTransactions)
-          .values({
-            id: randomUUID(),
-            userId: contributorId,
-            points: contributorPoints,
-            type: "EARNED",
-            role: "CONTRIBUTOR",
-            sourceTransactionId: createdTransaction.id,
-            createdAt: new Date(),
-          });
-
-        return {
-          buyer: updatedBuyer,
-          contributor: updatedContributor,
-          project: updatedProject,
-          transaction: createdTransaction,
-        };
-      } catch (error: any) {
-        // Check if error is due to unique constraint violation on idempotencyKey
-        if (idempotencyKey && error?.code === '23505') {
-          // Unique constraint violation - fetch existing transaction
-          const [existingTx] = await tx
-            .select()
-            .from(creditTransactions)
-            .where(eq(creditTransactions.idempotencyKey, idempotencyKey));
-
-          if (existingTx) {
-            console.log(`[DB_STORAGE_DEBUG] Duplicate request detected for idempotencyKey: ${idempotencyKey}. Returning existing transaction.`);
-            return {
-              buyer,
-              contributor,
-              project,
-              transaction: existingTx,
-            };
-          }
-        }
-        // Re-throw if not an idempotency-related error
-        throw error;
-      }
-    });
-
-    console.log(`[DB_STORAGE_DEBUG] Updated rewardPoints: Buyer=${result.buyer.rewardPoints}, Contributor=${result.contributor.rewardPoints}`);
-
-    return result;
-  }
-
-  // Reverse rewards for a credit transaction (internal method)
-  async reverseRewardsForTransaction(transactionId: string): Promise<{ reversed: boolean; buyerId: string; contributorId: string }> {
-    // Find reward transactions linked to this credit transaction
-    const rewardTxns = await this.db
-      .select()
-      .from(rewardTransactions)
-      .where(eq(rewardTransactions.sourceTransactionId, transactionId));
-
-    if (rewardTxns.length === 0) {
-      return { reversed: false, buyerId: '', contributorId: '' };
-    }
-
-    // PART 2: Check if already reversed (double reversal prevention)
-    const alreadyReversed = rewardTxns.some((r: any) => r.type === 'REVERSAL');
-    if (alreadyReversed) {
-      console.log(`[DB_STORAGE_DEBUG] Transaction ${transactionId} already reversed. Skipping.`);
-      return { reversed: false, buyerId: '', contributorId: '' };
-    }
-
-    // Get buyer and contributor IDs
-    const buyerReward = rewardTxns.find((r: any) => r.role === 'BUYER');
-    const contributorReward = rewardTxns.find((r: any) => r.role === 'CONTRIBUTOR');
-
-    if (!buyerReward || !contributorReward) {
-      return { reversed: false, buyerId: '', contributorId: '' };
-    }
-
-    const buyerId = buyerReward.userId;
-    const contributorId = contributorReward.userId;
-
-    // Reverse all rewards in a transaction
-    await this.db.transaction(async (tx: any) => {
-      // Reverse buyer's reward points
-      await tx
-        .insert(rewardTransactions)
-        .values({
-          id: randomUUID(),
-          userId: buyerId,
-          points: -buyerReward.points,
-          type: "REVERSAL",
-          role: "BUYER",
-          sourceTransactionId: transactionId,
-          createdAt: new Date(),
-        });
-
-      await tx
-        .update(users)
-        .set({
-          rewardPoints: sql`COALESCE(${users.rewardPoints}, 0) - ${buyerReward.points}`
-        })
-        .where(eq(users.id, buyerId));
-
-      // Reverse contributor's reward points
-      await tx
-        .insert(rewardTransactions)
-        .values({
-          id: randomUUID(),
-          userId: contributorId,
-          points: -contributorReward.points,
-          type: "REVERSAL",
-          role: "CONTRIBUTOR",
-          sourceTransactionId: transactionId,
-          createdAt: new Date(),
-        });
-
-      await tx
-        .update(users)
-        .set({
-          rewardPoints: sql`COALESCE(${users.rewardPoints}, 0) - ${contributorReward.points}`
-        })
-        .where(eq(users.id, contributorId));
-    });
-
-    console.log(`[DB_STORAGE_DEBUG] Reversed rewards for transaction: ${transactionId}`);
-    return { reversed: true, buyerId, contributorId };
-  }
-
-  async getTopBuyers(): Promise<any[]> {
-    const results = await this.db
-      .select({
-        id: creditTransactions.buyerId,
-        name: users.name,
-        credits: sql<number>`sum(${creditTransactions.credits})`,
-        amount: sql<number>`sum(${creditTransactions.amount})`,
-      })
-      .from(creditTransactions)
-      .innerJoin(users, eq(creditTransactions.buyerId, users.id))
-      .groupBy(creditTransactions.buyerId, users.name)
-      .orderBy(desc(sql`sum(${creditTransactions.credits})`));
-    return results;
-  }
 
   async getTopContributors(): Promise<any[]> {
     const results = await this.db
@@ -1437,43 +762,6 @@ export class DbStorage implements IStorage {
       .groupBy(projects.userId, users.name)
       .orderBy(desc(sql`sum(${projects.lifetimeCO2})`));
     return results;
-  }
-
-  async getAdminLedger(): Promise<any[]> {
-    const results = await this.db
-      .select({
-        id: transactions.id,
-        txId: transactions.txId,
-        timestamp: transactions.timestamp,
-        type: transactions.type,
-        credits: transactions.credits,
-        status: transactions.status,
-        projectName: projects.name,
-        contributorName: users.name,
-        buyerId: transactions.buyerId,
-      })
-      .from(transactions)
-      .leftJoin(projects, eq(transactions.projectId, projects.id))
-      .leftJoin(users, eq(transactions.contributorId, users.id))
-      .orderBy(desc(transactions.timestamp));
-
-    // Fetch buyer names separately to avoid complex self-joins or multiple joins if needed,
-    // but a simple map works too.
-    const buyerIds = results.map((r: any) => r.buyerId).filter(Boolean);
-    let buyerUsers: any[] = [];
-    if (buyerIds.length > 0) {
-      // Use a safe IN clause with proper array handling
-      buyerUsers = await this.db
-        .select()
-        .from(users)
-        .where(sql`${users.id} IN (${sql.join(buyerIds, sql`, `)})`);
-    }
-    const buyerMap = new Map(buyerUsers.map((u: any) => [u.id, u.name]));
-
-    return results.map((r: any) => ({
-      ...r,
-      buyerName: buyerMap.get(r.buyerId) || '—'
-    }));
   }
 
   async issueWarning(data: { contributorId: string; message: string; severity: string }): Promise<any> {
@@ -1491,31 +779,89 @@ export class DbStorage implements IStorage {
     return await this.db.select().from(warningsTable).where(eq(warningsTable.contributorId, contributorId));
   }
 
-  async setMintingStatus(enabled: boolean): Promise<void> {
-    const { systemSettings: settingsTable } = await import("@shared/schema");
-    const [existing] = await this.db.select().from(settingsTable).where(eq(settingsTable.id, 'global'));
-    if (existing) {
-      await this.db.update(settingsTable).set({ mintingEnabled: enabled }).where(eq(settingsTable.id, 'global'));
-    } else {
-      await this.db.insert(settingsTable).values({ id: 'global', mintingEnabled: enabled });
+  // Analysis Runs (DbStorage)
+  async createAnalysisRun(data: { runId: string; projectId: string; evidencePath?: string }): Promise<AnalysisRunRecord> {
+    const id = randomUUID();
+    const now = new Date();
+    try {
+      await this.db.execute(sql`
+        INSERT INTO public.analysis_runs (id, run_id, project_id, status, started_at, evidence_path, created_at)
+        VALUES (${id}, ${data.runId}, ${data.projectId}, 'created', ${now}, ${data.evidencePath ?? null}, ${now})
+      `);
+    } catch (err) {
+      console.warn("[Storage:DB] createAnalysisRun failed (table may not exist yet):", err instanceof Error ? err.message : err);
+    }
+    return {
+      id,
+      runId: data.runId,
+      projectId: data.projectId,
+      status: "created",
+      startedAt: now,
+      completedAt: null,
+      evidencePath: data.evidencePath ?? null,
+      createdAt: now,
+    };
+  }
+
+  async getAnalysisRun(runId: string): Promise<AnalysisRunRecord | undefined> {
+    try {
+      const result = await this.db.execute(sql`
+        SELECT * FROM public.analysis_runs WHERE run_id = ${runId} LIMIT 1
+      `);
+      const row = result?.rows?.[0];
+      if (!row) return undefined;
+      return this.hydrateAnalysisRun(row);
+    } catch {
+      return undefined;
     }
   }
 
-  async getMintingStatus(): Promise<boolean> {
-    const { systemSettings: settingsTable } = await import("@shared/schema");
-    const [settings] = await this.db.select().from(settingsTable).where(eq(settingsTable.id, 'global'));
-    return settings ? settings.mintingEnabled : true;
+  async getAnalysisRunsByProject(projectId: string): Promise<AnalysisRunRecord[]> {
+    try {
+      const result = await this.db.execute(sql`
+        SELECT * FROM public.analysis_runs WHERE project_id = ${projectId} ORDER BY started_at DESC
+      `);
+      return (result?.rows ?? []).map((row: any) => this.hydrateAnalysisRun(row));
+    } catch {
+      return [];
+    }
   }
 
-  async rollbackAction(data: { adminId: string; targetId: string; type: string; reason: string }): Promise<void> {
-    const { rollbacks: rollbacksTable, transactions: transactionsTable } = await import("@shared/schema");
-    const id = randomUUID();
-    await this.db.insert(rollbacksTable).values({ ...data, id, timestamp: new Date() });
+  async updateAnalysisRun(runId: string, updates: { status?: EvidenceRunStatus; completedAt?: Date; evidencePath?: string }): Promise<void> {
+    try {
+      if (updates.status !== undefined && updates.completedAt !== undefined && updates.evidencePath !== undefined) {
+        await this.db.execute(sql`
+          UPDATE public.analysis_runs SET status = ${updates.status}, completed_at = ${updates.completedAt}, evidence_path = ${updates.evidencePath} WHERE run_id = ${runId}
+        `);
+      } else if (updates.status !== undefined && updates.completedAt !== undefined) {
+        await this.db.execute(sql`
+          UPDATE public.analysis_runs SET status = ${updates.status}, completed_at = ${updates.completedAt} WHERE run_id = ${runId}
+        `);
+      } else if (updates.status !== undefined) {
+        await this.db.execute(sql`
+          UPDATE public.analysis_runs SET status = ${updates.status} WHERE run_id = ${runId}
+        `);
+      } else if (updates.evidencePath !== undefined) {
+        await this.db.execute(sql`
+          UPDATE public.analysis_runs SET evidence_path = ${updates.evidencePath} WHERE run_id = ${runId}
+        `);
+      }
+    } catch (err) {
+      console.warn("[Storage:DB] updateAnalysisRun failed:", err instanceof Error ? err.message : err);
+    }
+  }
 
-    await this.db
-      .update(transactionsTable)
-      .set({ status: 'Rolled Back' })
-      .where(sql`${transactionsTable.id} = ${data.targetId} OR ${transactionsTable.txId} = ${data.targetId}`);
+  private hydrateAnalysisRun(row: any): AnalysisRunRecord {
+    return {
+      id: String(row.id),
+      runId: String(row.run_id),
+      projectId: String(row.project_id),
+      status: String(row.status) as EvidenceRunStatus,
+      startedAt: row.started_at instanceof Date ? row.started_at : new Date(row.started_at),
+      completedAt: row.completed_at ? (row.completed_at instanceof Date ? row.completed_at : new Date(row.completed_at)) : null,
+      evidencePath: row.evidence_path ?? null,
+      createdAt: row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
+    };
   }
 }
 

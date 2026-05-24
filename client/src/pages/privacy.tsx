@@ -34,9 +34,9 @@ export default function PrivacyPolicy() {
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
               <li><strong>Account Information:</strong> Name, email address, password (encrypted)</li>
-              <li><strong>Profile Information:</strong> Role (contributor, buyer, verifier, admin), location</li>
-              <li><strong>Project Data:</strong> Project details, GIS boundaries, carbon calculations, verification documents</li>
-              <li><strong>Transaction Data:</strong> Credit purchases, certificate generation records</li>
+              <li><strong>Profile Information:</strong> Role (contributor, verifier, admin), location</li>
+              <li><strong>Project Data:</strong> Project details, GIS boundaries, biomass and ecological metrics, verification documents</li>
+              <li><strong>Report Data:</strong> Report generation and verification records</li>
               <li><strong>Usage Data:</strong> Access logs, API interactions (for security purposes)</li>
             </ul>
           </section>
@@ -51,9 +51,9 @@ export default function PrivacyPolicy() {
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
               <li>Providing and maintaining the platform</li>
-              <li>Verifying projects and carbon credits</li>
-              <li>Processing credit transactions</li>
-              <li>Generating certificates</li>
+              <li>Verifying projects and generating ecological reports</li>
+              <li>Processing monitoring schedules</li>
+              <li>Generating ecological audit reports</li>
               <li>Communicating with you about your account</li>
               <li>Complying with legal obligations</li>
             </ul>
@@ -70,7 +70,7 @@ export default function PrivacyPolicy() {
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
               <li>Passwords are encrypted using industry-standard hashing</li>
               <li>Data is stored in secure, access-controlled databases</li>
-              <li>Blockchain records are immutable and publicly visible</li>
+              <li>Cryptographic audit records are permanent and secure</li>
               <li>SSL/TLS encryption for data in transit</li>
               <li>Regular security reviews and updates</li>
             </ul>
@@ -83,7 +83,7 @@ export default function PrivacyPolicy() {
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
               <li><strong>With Verifiers:</strong> Project details for verification purposes</li>
-              <li><strong>Public Blockchain:</strong> Transaction records are permanently stored on the blockchain</li>
+              <li><strong>Secure Ledger:</strong> Immutable validation hashes are stored permanently on our cryptographic ledger</li>
               <li><strong>Legal Compliance:</strong> When required by law or to protect rights</li>
               <li><strong>Service Providers:</strong> With trusted third parties who assist our operations</li>
             </ul>
@@ -101,9 +101,9 @@ export default function PrivacyPolicy() {
               You may request deletion of your account and personal data. However:
             </p>
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
-              <li>Blockchain records cannot be modified or deleted (immutable)</li>
+              <li>Cryptographic ledger hashes cannot be modified or deleted (immutable)</li>
               <li>Some data may be retained for legal compliance</li>
-              <li>Project data associated with verified credits must be preserved</li>
+              <li>Project data associated with verified monitoring reports must be preserved</li>
               <li>Audit logs are retained for security purposes</li>
             </ul>
           </section>
@@ -116,7 +116,7 @@ export default function PrivacyPolicy() {
             <ul className="list-disc pl-6 space-y-2 text-gray-700 dark:text-gray-300">
               <li>Access your personal information</li>
               <li>Correct inaccurate data</li>
-              <li>Request data deletion (subject to blockchain constraints)</li>
+              <li>Request data deletion (subject to ledger constraints)</li>
               <li>Object to processing</li>
               <li>Data portability</li>
             </ul>
@@ -149,7 +149,7 @@ export default function PrivacyPolicy() {
               <h2 className="text-xl font-semibold">11. Contact Us</h2>
             </div>
             <p className="text-gray-700 dark:text-gray-300">
-              For questions about this Privacy Policy or to exercise your rights, please contact us at privacy@nevara.com
+              For questions about this Privacy Policy or to exercise your rights, please contact us at privacy@nevara.io
             </p>
           </section>
         </div>

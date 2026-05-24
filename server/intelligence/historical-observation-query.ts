@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { monitoringCycleRepository } from "../mrv/monitoring-cycle-repository";
 
 export interface HistoricalObservationRow {
   observationType: string;
@@ -32,7 +33,25 @@ export class HistoricalObservationQueryService {
   }
 
   async listByProject(projectId: string, observationType?: string, limit = 300): Promise<HistoricalObservationRow[]> {
-    if (!(process.env.USE_DATABASE === "true" && process.env.DATABASE_URL)) return [];
+    if (!(process.env.USE_DATABASE === "true" && process.env.DATABASE_URL)) {
+      const rows = monitoringCycleRepository.getMemoryObservationsByProject(projectId, observationType);
+      return rows.slice(0, limit).map((o: any) => ({
+        observationType: o.observationType,
+        observedAt: o.observedAt instanceof Date ? o.observedAt.toISOString() : String(o.observedAt),
+        valueMean: o.valueMean ?? null,
+        valueMin: o.valueMin ?? null,
+        valueMax: o.valueMax ?? null,
+        valueMedian: o.valueMedian ?? null,
+        valueStddev: o.valueStddev ?? null,
+        valueUnit: o.valueUnit ?? null,
+        confidence: o.confidence ?? null,
+        qualityFlag: o.qualityFlag ?? null,
+        rasterAssetPath: o.artifact?.rasterAssetPath ?? null,
+        thumbnailPath: o.artifact?.thumbnailPath ?? null,
+        tileLayerPath: o.artifact?.tileLayerPath ?? null,
+        sourceDataset: o.artifact?.sourceDataset ?? null,
+      }));
+    }
     const db = await this.db();
     const result = observationType
       ? await db.execute(sql`
@@ -82,7 +101,17 @@ export class HistoricalObservationQueryService {
   }
 
   async listArtifactsByProject(projectId: string, limit = 250): Promise<ObservationArtifactRow[]> {
-    if (!(process.env.USE_DATABASE === "true" && process.env.DATABASE_URL)) return [];
+    if (!(process.env.USE_DATABASE === "true" && process.env.DATABASE_URL)) {
+      const rows = monitoringCycleRepository.getMemoryObservationsByProject(projectId);
+      return rows.slice(0, limit).map((o: any) => ({
+        observationType: o.observationType,
+        observedAt: o.observedAt instanceof Date ? o.observedAt.toISOString() : String(o.observedAt),
+        rasterAssetPath: o.artifact?.rasterAssetPath ?? null,
+        thumbnailPath: o.artifact?.thumbnailPath ?? null,
+        tileLayerPath: o.artifact?.tileLayerPath ?? null,
+        sourceDataset: o.artifact?.sourceDataset ?? null,
+      }));
+    }
     const db = await this.db();
     const result = await db.execute(sql`
       SELECT

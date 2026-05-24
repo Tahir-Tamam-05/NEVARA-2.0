@@ -20,7 +20,7 @@ export function Navbar() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  const { data: stats } = useQuery<{ totalCO2Captured: number }>({
+  const { data: stats } = useQuery<{ totalCO2Captured: number; totalAreaHa?: number }>({
     queryKey: ['/api/stats'],
     enabled: !!user,
     refetchInterval: 10000,
@@ -35,9 +35,8 @@ export function Navbar() {
     if (!user) return '/';
     switch (user.role) {
       case 'admin':
-        return '/admin';
       case 'verifier':
-        return '/verifier';
+        return '/operations';
       default:
         return '/dashboard';
     }
@@ -55,7 +54,6 @@ export function Navbar() {
 
   const navLinks = [
     ...(user ? [{ href: getDashboardLink(), label: 'Dashboard' }] : []),
-    { href: '/explorer', label: 'Explorer' },
   ];
 
   return (
@@ -83,10 +81,10 @@ export function Navbar() {
             ))}
           </div>
 
-          {user && stats?.totalCO2Captured !== undefined && (
-            <Badge variant="secondary" className="hidden md:flex gap-1" data-testid="badge-carbon-counter">
+          {user && stats?.totalAreaHa !== undefined && stats.totalAreaHa > 0 && (
+            <Badge variant="secondary" className="hidden md:flex gap-1" data-testid="badge-area-counter">
               <img src="/nivara-ring-logo.png" alt="" className="w-3 h-3 opacity-70" />
-              {stats.totalCO2Captured.toFixed(2)} tons CO₂
+              {stats.totalAreaHa.toLocaleString(undefined, { maximumFractionDigits: 0 })} ha monitored
             </Badge>
           )}
 

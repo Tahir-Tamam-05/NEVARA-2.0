@@ -444,7 +444,7 @@ export default function GISLandMap({ onBoundaryChange, initialBoundary, readOnly
         <div className="bg-muted/50 border rounded-lg p-4 text-center border-dashed">
           <div className="flex items-center justify-center gap-2 mb-2 text-primary">
             <PenTool className="w-4 h-4" />
-            <span className="font-medium">Define Carbon Territory:</span>
+            <span className="font-medium">Define Project Boundary:</span>
           </div>
           <p className="text-sm text-muted-foreground">
             Activate the polygon tool in the top-right corner to outline project boundaries.
