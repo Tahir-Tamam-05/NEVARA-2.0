@@ -1,5 +1,6 @@
 import ee from "@google/earthengine";
 import { geeInitialized } from "../geeService";
+import { toEePolygonCoords } from "./polygon-util";
 
 export type SlopeClass = "flat" | "gentle" | "moderate" | "steep";
 export type RunoffRisk = "low" | "medium" | "high";
@@ -121,7 +122,7 @@ export async function runDemHydrologyWorkflow(polygon: any): Promise<HydrologyRe
   if (!geeInitialized) return mockResult(polygon, "not_initialized");
 
   try {
-    const region = ee.Geometry.Polygon(polygon).simplify(100);
+    const region = ee.Geometry.Polygon(toEePolygonCoords(polygon)).simplify(100);
     const elevation = ee.Image(DATASET).select("elevation").clip(region);
     const slope = ee.Terrain.slope(elevation).rename("slope").clip(region);
     const terrain = ee.Image.cat([elevation.rename("elevation"), slope]);

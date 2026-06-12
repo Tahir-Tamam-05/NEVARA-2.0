@@ -152,6 +152,10 @@ export interface AssetRecord {
   size_bytes: number;
   checksum_sha256: string;
   generated_at: string;
+  // Provenance (OPS — real satellite imagery). Optional for backward compatibility.
+  source?: "gee" | "procedural";
+  dataset?: string | null;
+  acquisition_date?: string | null;
 }
 
 export type ExportAssetType =

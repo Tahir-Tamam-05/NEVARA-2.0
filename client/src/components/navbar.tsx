@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
-import { Waves, LogOut, Moon, Sun } from 'lucide-react';
+import { LogOut, Moon, Sun, Settings } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-provider';
 import {
@@ -14,6 +14,7 @@ import {
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { useQuery } from '@tanstack/react-query';
+import { NotificationBell } from '@/components/notification-center';
 
 export function Navbar() {
   const [location] = useLocation();
@@ -92,10 +93,13 @@ export function Navbar() {
             variant="ghost"
             size="icon"
             onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             data-testid="button-theme-toggle"
           >
-            {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </Button>
+
+          {user && <NotificationBell />}
 
           {user && (
             <DropdownMenu>
@@ -108,17 +112,26 @@ export function Navbar() {
                   </Avatar>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuContent align="end" className="w-60">
                 <DropdownMenuLabel>
-                  <div className="flex flex-col">
-                    <span className="font-semibold">{getUserDisplayName()}</span>
-                    <span className="text-xs text-muted-foreground capitalize">{user.role}</span>
+                  <div className="flex items-center gap-2.5 py-0.5">
+                    <Avatar className="w-8 h-8">
+                      <AvatarFallback className="bg-primary text-primary-foreground text-xs font-bold">
+                        {getUserInitials()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-semibold text-sm truncate">{getUserDisplayName()}</span>
+                      <span className="text-[10px] text-muted-foreground capitalize font-medium tracking-wide">
+                        {user.role === 'admin' ? '⬡ Administrator' : user.role === 'verifier' ? '✦ Verifier' : '◆ Contributor'}
+                      </span>
+                    </div>
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleLogout} data-testid="button-logout">
-                  <LogOut className="w-4 h-4 mr-2" />
-                  Logout
+                <DropdownMenuItem onClick={handleLogout} data-testid="button-logout" className="text-muted-foreground hover:text-destructive focus:text-destructive">
+                  <LogOut className="w-3.5 h-3.5 mr-2" />
+                  Sign out
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

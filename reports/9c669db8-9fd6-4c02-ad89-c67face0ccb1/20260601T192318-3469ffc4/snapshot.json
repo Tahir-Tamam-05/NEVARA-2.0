@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.0",
+  "run_id": "20260601T192318-3469ffc4",
+  "project_id": "9c669db8-9fd6-4c02-ad89-c67face0ccb1",
+  "generated_at": "2026-06-01T19:26:40.040Z",
+  "kpis": {
+    "ecosystem_health_index": 56.5,
+    "ndvi_mean": 0.3595,
+    "overall_risk_score": 35.54,
+    "suitability_score": 79.78,
+    "trend_direction": "improving",
+    "trend_strength": 0.0154,
+    "validation_score": 100,
+    "validation_status": "pass"
+  },
+  "metrics_summary": {
+    "vegetation": {
+      "ndvi_mean": 0.3595,
+      "evi_mean": 0.3056,
+      "savi_mean": 0.3236,
+      "ndwi_mean": -0.3719,
+      "ndmi_mean": 0.2337,
+      "nbr_mean": 0.3164,
+      "bsi_mean": 0.0203
+    },
+    "risk": {
+      "overall_risk_score": 35.54,
+      "vegetation_risk": 54.65,
+      "moisture_risk": 34.95,
+      "thermal_risk": 49.05,
+      "hydrology_risk": 11.93,
+      "trend_risk": 21.9,
+      "intervention_urgency": "routine",
+      "restoration_priority": "low",
+      "monitoring_priority": "standard"
+    },
+    "restoration": {
+      "suitability_score": 79.78,
+      "priority_level": "high",
+      "vegetation_condition": 85,
+      "moisture_condition": 72.5,
+      "soil_condition": 74.44,
+      "slope_condition": 88.6
+    },
+    "thermal": {
+      "lst_mean": 34.81,
+      "lst_min": 30.81,
+      "lst_max": 40.81
+    },
+    "hydrology": {
+      "mean_elevation": 715.96,
+      "mean_slope": 2.28,
+      "runoff_risk": "low",
+      "hydro_stress_score": 11.93,
+      "water_retention_score": 88.07
+    },
+    "lulc": {
+      "vegetation_pct": 47.61,
+      "water_pct": 20.02,
+      "barren_pct": 18.26,
+      "builtup_pct": 12.42
+    }
+  },
+  "observations_summary": {
+    "total": 10,
+    "critical": 0,
+    "high": 0,
+    "moderate": 0,
+    "low": 10
+  },
+  "validation": {
+    "status": "pass",
+    "score": 100,
+    "validated_at": "2026-06-01T19:26:40.016Z",
+    "generated_assets": [
+      "boundary-overview.png",
+      "evidence-manifest.json",
+      "historical-trend.png",
+      "hydrology.png",
+      "lst.png",
+      "lulc.png",
+      "metrics.json",
+      "ndvi.png",
+      "ndwi.png",
+      "observations.json",
+      "restoration.png",
+      "risk.png",
+      "true-color.png"
+    ],
+    "missing_assets": [],
+    "warnings": [],
+    "errors": []
+  },
+  "review_state": null,
+  "asset_inventory": [
+    "boundary-overview.png",
+    "historical-trend.png",
+    "hydrology.png",
+    "lst.png",
+    "lulc.png",
+    "ndvi.png",
+    "ndwi.png",
+    "restoration.png",
+    "risk.png",
+    "true-color.png"
+  ]
+}

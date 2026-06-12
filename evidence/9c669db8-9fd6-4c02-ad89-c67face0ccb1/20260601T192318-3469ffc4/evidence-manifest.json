@@ -1,0 +1,644 @@
+{
+  "schema_version": "1.0",
+  "run_id": "20260601T192318-3469ffc4",
+  "project_id": "9c669db8-9fd6-4c02-ad89-c67face0ccb1",
+  "created_at": "2026-06-01T19:23:15.865Z",
+  "completed_at": "2026-06-01T19:23:21.398Z",
+  "status": "complete",
+  "evidence_path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4",
+  "execution_duration_ms": 5533,
+  "workflows": [
+    {
+      "workflow_id": "workflow-01-multi-index",
+      "name": "Multi-Index Spectral Analysis (NDVI/EVI/SAVI/NDWI/NDMI/NBR/BSI)",
+      "status": "complete",
+      "duration_ms": 5533,
+      "outputs": [
+        "metrics.json"
+      ]
+    },
+    {
+      "workflow_id": "workflow-02-lst",
+      "name": "Landsat Surface Temperature (LST)",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "thermal section in metrics.json",
+        "lst.png"
+      ]
+    },
+    {
+      "workflow_id": "workflow-06-lulc",
+      "name": "Land Use / Land Cover Classification (Dynamic World)",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "lulc section in metrics.json",
+        "lulc.png"
+      ]
+    },
+    {
+      "workflow_id": "workflow-05-historical",
+      "name": "Historical NDVI Change Analysis (Sentinel-2 2020–present)",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "historical section in metrics.json",
+        "historical-trend.png"
+      ]
+    },
+    {
+      "workflow_id": "workflow-04-dem-hydro",
+      "name": "DEM & Hydrology Terrain Analysis",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "hydrology section in metrics.json",
+        "hydrology.png"
+      ]
+    },
+    {
+      "workflow_id": "workflow-03-restoration",
+      "name": "Restoration Suitability Engine",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "restoration section in metrics.json",
+        "restoration.png"
+      ]
+    },
+    {
+      "workflow_id": "workflow-risk-engine",
+      "name": "Ecological Risk & Priority Engine",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "risk section in metrics.json",
+        "risk.png"
+      ]
+    },
+    {
+      "workflow_id": "observation-engine",
+      "name": "Deterministic Evidence Observation Engine",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "observations.json"
+      ]
+    },
+    {
+      "workflow_id": "workflow-static-evidence",
+      "name": "Boundary Overview & Static Evidence Completeness",
+      "status": "complete",
+      "duration_ms": 0,
+      "outputs": [
+        "boundary-overview.png",
+        "true-color.png",
+        "ndwi.png"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "filename": "metrics.json",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/metrics.json",
+      "size_bytes": 3234,
+      "checksum_sha256": "9224310dc8e8cc31f2c3d7cb66162bf0f349308fb5be3519d33a713710f3b4bc",
+      "generated_at": "2026-06-01T19:23:21.398Z"
+    },
+    {
+      "filename": "boundary-overview.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/boundary-overview.png",
+      "size_bytes": 116794,
+      "checksum_sha256": "30ff8967fc67b5921d38ebd58d6694c210964d2c1d65a925562f6d5b94ec6cc1",
+      "generated_at": "2026-06-01T19:23:20.963Z"
+    },
+    {
+      "filename": "true-color.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/true-color.png",
+      "size_bytes": 78302,
+      "checksum_sha256": "f90713030a48f801a085e7531bf6faa8e4dbbd3afa8a64ae4f445565656514ea",
+      "generated_at": "2026-06-01T19:23:21.017Z"
+    },
+    {
+      "filename": "ndvi.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/ndvi.png",
+      "size_bytes": 40422,
+      "checksum_sha256": "f8f909553d4c5d705fa35b7843f1d440990bb89b2fc2e36ec9fa979aff0ce873",
+      "generated_at": "2026-06-01T19:23:21.071Z"
+    },
+    {
+      "filename": "ndwi.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/ndwi.png",
+      "size_bytes": 31960,
+      "checksum_sha256": "9be3ff8166399f8b7eee292405451f7a5112d2b22996ad20e324527ded3175eb",
+      "generated_at": "2026-06-01T19:23:21.128Z"
+    },
+    {
+      "filename": "lst.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/lst.png",
+      "size_bytes": 31453,
+      "checksum_sha256": "04ccf493b488b8d5534221b84e2fc2d11bdd1e0f6a6ee68c96ee0aa70964d4e3",
+      "generated_at": "2026-06-01T19:23:21.186Z"
+    },
+    {
+      "filename": "lulc.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/lulc.png",
+      "size_bytes": 63897,
+      "checksum_sha256": "e179373583be6b469b585829c371538909bbc9dab17d12333f3d5c4b4a2b082c",
+      "generated_at": "2026-06-01T19:23:21.245Z"
+    },
+    {
+      "filename": "historical-trend.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/historical-trend.png",
+      "size_bytes": 7734,
+      "checksum_sha256": "7bfd63f1aaea28f9837de4dcf1ec0525aa46f479f6352de3a546f1426c83d709",
+      "generated_at": "2026-06-01T19:23:21.263Z"
+    },
+    {
+      "filename": "hydrology.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/hydrology.png",
+      "size_bytes": 99922,
+      "checksum_sha256": "22e0befb987e318b1956f5250e4cb95b49f25aa6b5fa5e7fd73299293b5ac81d",
+      "generated_at": "2026-06-01T19:23:21.322Z"
+    },
+    {
+      "filename": "restoration.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/restoration.png",
+      "size_bytes": 38365,
+      "checksum_sha256": "603cedd6eb44464fdc38e0fc92deb40987d5846ae0517936cf3c5f91ec664606",
+      "generated_at": "2026-06-01T19:23:21.358Z"
+    },
+    {
+      "filename": "risk.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/risk.png",
+      "size_bytes": 40108,
+      "checksum_sha256": "b553cca793d56eca41ba805505e940e0165ff8ec75145ff9d8f4490b4d8f63bb",
+      "generated_at": "2026-06-01T19:23:21.396Z"
+    },
+    {
+      "filename": "true-color.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/true-color.png",
+      "size_bytes": 78302,
+      "checksum_sha256": "f90713030a48f801a085e7531bf6faa8e4dbbd3afa8a64ae4f445565656514ea",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "ndvi.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/ndvi.png",
+      "size_bytes": 40422,
+      "checksum_sha256": "f8f909553d4c5d705fa35b7843f1d440990bb89b2fc2e36ec9fa979aff0ce873",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "ndwi.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/ndwi.png",
+      "size_bytes": 31960,
+      "checksum_sha256": "9be3ff8166399f8b7eee292405451f7a5112d2b22996ad20e324527ded3175eb",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "lst.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/lst.png",
+      "size_bytes": 31453,
+      "checksum_sha256": "04ccf493b488b8d5534221b84e2fc2d11bdd1e0f6a6ee68c96ee0aa70964d4e3",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "lulc.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/lulc.png",
+      "size_bytes": 63897,
+      "checksum_sha256": "e179373583be6b469b585829c371538909bbc9dab17d12333f3d5c4b4a2b082c",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "boundary-overview.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/boundary-overview.png",
+      "size_bytes": 116794,
+      "checksum_sha256": "30ff8967fc67b5921d38ebd58d6694c210964d2c1d65a925562f6d5b94ec6cc1",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "hydrology.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/hydrology.png",
+      "size_bytes": 99922,
+      "checksum_sha256": "22e0befb987e318b1956f5250e4cb95b49f25aa6b5fa5e7fd73299293b5ac81d",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "restoration.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/restoration.png",
+      "size_bytes": 38365,
+      "checksum_sha256": "603cedd6eb44464fdc38e0fc92deb40987d5846ae0517936cf3c5f91ec664606",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "risk.png",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/risk.png",
+      "size_bytes": 40108,
+      "checksum_sha256": "b553cca793d56eca41ba805505e940e0165ff8ec75145ff9d8f4490b4d8f63bb",
+      "generated_at": "2026-06-01T19:26:40.072Z"
+    },
+    {
+      "filename": "observations.json",
+      "path": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/observations.json",
+      "size_bytes": 4057,
+      "checksum_sha256": "fd2e6d939a53e7230dfad2f741f101fb46fca106b86cb07e7dcddc2049d61177",
+      "generated_at": "2026-06-01T19:26:40.073Z"
+    }
+  ],
+  "export_assets": [
+    {
+      "assetId": "20260601T192318-3469ffc4:true-color",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "true-color",
+      "sourceDataset": "COPERNICUS/S2_SR_HARMONIZED",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/true-color.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "bands": [
+            "B4",
+            "B3",
+            "B2"
+          ],
+          "min": 0,
+          "max": 0.3,
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "true-color.png",
+        "localChecksumSha256": "f90713030a48f801a085e7531bf6faa8e4dbbd3afa8a64ae4f445565656514ea",
+        "localSizeBytes": 78302,
+        "observationType": null,
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:ndvi",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "ndvi",
+      "sourceDataset": "COPERNICUS/S2_SR_HARMONIZED",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/ndvi.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": -0.1,
+          "max": 0.8,
+          "palette": [
+            "#d73027",
+            "#f46d43",
+            "#fdae61",
+            "#fee08b",
+            "#ffffbf",
+            "#d9ef8b",
+            "#a6d96a",
+            "#66bd63",
+            "#1a9850"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "ndvi.png",
+        "localChecksumSha256": "f8f909553d4c5d705fa35b7843f1d440990bb89b2fc2e36ec9fa979aff0ce873",
+        "localSizeBytes": 40422,
+        "observationType": "ndvi",
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:ndwi",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "ndwi",
+      "sourceDataset": "COPERNICUS/S2_SR_HARMONIZED",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/ndwi.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": -0.5,
+          "max": 0.5,
+          "palette": [
+            "#8b4513",
+            "#deb887",
+            "#fffacd",
+            "#87ceeb",
+            "#1e90ff",
+            "#00008b"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "ndwi.png",
+        "localChecksumSha256": "9be3ff8166399f8b7eee292405451f7a5112d2b22996ad20e324527ded3175eb",
+        "localSizeBytes": 31960,
+        "observationType": "ndwi",
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:lst",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "lst",
+      "sourceDataset": "LANDSAT/LC08+LC09/C02/T1_L2",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/lst.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": 20,
+          "max": 45,
+          "palette": [
+            "#4472c4",
+            "#78c8f0",
+            "#f0c832",
+            "#f07828",
+            "#dc3232"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "lst.png",
+        "localChecksumSha256": "04ccf493b488b8d5534221b84e2fc2d11bdd1e0f6a6ee68c96ee0aa70964d4e3",
+        "localSizeBytes": 31453,
+        "observationType": null,
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:lulc",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "lulc",
+      "sourceDataset": "GOOGLE/DYNAMICWORLD/V1",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/lulc.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": 0,
+          "max": 8,
+          "palette": [
+            "#419bdf",
+            "#397d49",
+            "#88b053",
+            "#7a87c6",
+            "#e49635",
+            "#dfc35a",
+            "#c4281b",
+            "#a59b8f",
+            "#b39fe1"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "lulc.png",
+        "localChecksumSha256": "e179373583be6b469b585829c371538909bbc9dab17d12333f3d5c4b4a2b082c",
+        "localSizeBytes": 63897,
+        "observationType": null,
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:hydrology",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "hydrology",
+      "sourceDataset": "USGS/SRTMGL1_003",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/hydrology.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": 0,
+          "max": 30,
+          "palette": [
+            "#2c7bb6",
+            "#abd9e9",
+            "#ffffbf",
+            "#fdae61",
+            "#d7191c"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "hydrology.png",
+        "localChecksumSha256": "22e0befb987e318b1956f5250e4cb95b49f25aa6b5fa5e7fd73299293b5ac81d",
+        "localSizeBytes": 99922,
+        "observationType": null,
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:restoration",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "restoration",
+      "sourceDataset": "COPERNICUS/S2_SR_HARMONIZED+USGS/SRTMGL1_003",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/restoration.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": 0,
+          "max": 100,
+          "palette": [
+            "#c83737",
+            "#e6be2d",
+            "#228b22"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "restoration.png",
+        "localChecksumSha256": "603cedd6eb44464fdc38e0fc92deb40987d5846ae0517936cf3c5f91ec664606",
+        "localSizeBytes": 38365,
+        "observationType": null,
+        "exportReady": true
+      }
+    },
+    {
+      "assetId": "20260601T192318-3469ffc4:risk",
+      "runId": "20260601T192318-3469ffc4",
+      "assetType": "risk",
+      "sourceDataset": "derived:evidence-metrics",
+      "exportMethod": "local-deterministic",
+      "generatedAt": "2026-06-01T19:23:21.398Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/risk.png",
+      "thumbnailUrl": null,
+      "geeMetadata": {
+        "visualization": {
+          "min": 0,
+          "max": 100,
+          "palette": [
+            "#28914b",
+            "#e6be2d",
+            "#c83737"
+          ],
+          "dimensions": 1024,
+          "format": "png"
+        },
+        "geeInitialized": true,
+        "filename": "risk.png",
+        "localChecksumSha256": "b553cca793d56eca41ba805505e940e0165ff8ec75145ff9d8f4490b4d8f63bb",
+        "localSizeBytes": 40108,
+        "observationType": null,
+        "exportReady": false
+      }
+    }
+  ],
+  "gee_execution": {
+    "fallback_used": true,
+    "datasets": [
+      "COPERNICUS/S2_SR_HARMONIZED"
+    ],
+    "cloud_threshold_pct": 30,
+    "observation_count": 7
+  },
+  "validation": {
+    "status": "pass",
+    "score": 100,
+    "warnings": [],
+    "errors": [],
+    "missing_assets": [],
+    "generated_assets": [
+      "boundary-overview.png",
+      "evidence-manifest.json",
+      "historical-trend.png",
+      "hydrology.png",
+      "lst.png",
+      "lulc.png",
+      "metrics.json",
+      "ndvi.png",
+      "ndwi.png",
+      "observations.json",
+      "restoration.png",
+      "risk.png",
+      "true-color.png"
+    ],
+    "validated_at": "2026-06-01T19:23:21.400Z"
+  },
+  "asset_exports": [
+    {
+      "filename": "true-color.png",
+      "assetType": "true-color",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "COPERNICUS/S2_SR_HARMONIZED",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.068Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/true-color.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/true-color.png",
+      "generationDurationMs": 0
+    },
+    {
+      "filename": "ndvi.png",
+      "assetType": "ndvi",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "COPERNICUS/S2_SR_HARMONIZED",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.069Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/ndvi.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/ndvi.png",
+      "generationDurationMs": 1
+    },
+    {
+      "filename": "ndwi.png",
+      "assetType": "ndwi",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "COPERNICUS/S2_SR_HARMONIZED",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.069Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/ndwi.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/ndwi.png",
+      "generationDurationMs": 0
+    },
+    {
+      "filename": "lst.png",
+      "assetType": "lst",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "LANDSAT/LC08+LC09/C02/T1_L2",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.069Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/lst.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/lst.png",
+      "generationDurationMs": 0
+    },
+    {
+      "filename": "lulc.png",
+      "assetType": "lulc",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "GOOGLE/DYNAMICWORLD/V1",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.070Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/lulc.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/lulc.png",
+      "generationDurationMs": 1
+    },
+    {
+      "filename": "boundary-overview.png",
+      "assetType": "boundary-overview",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": null,
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.070Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/boundary-overview.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/boundary-overview.png",
+      "generationDurationMs": 0
+    },
+    {
+      "filename": "hydrology.png",
+      "assetType": "hydrology",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "USGS/SRTMGL1_003",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.070Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/hydrology.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/hydrology.png",
+      "generationDurationMs": 0
+    },
+    {
+      "filename": "restoration.png",
+      "assetType": "restoration",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "COPERNICUS/S2_SR_HARMONIZED+USGS/SRTMGL1_003",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.070Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/restoration.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/restoration.png",
+      "generationDurationMs": 0
+    },
+    {
+      "filename": "risk.png",
+      "assetType": "risk",
+      "status": "fallback",
+      "assetSource": "legacy-root",
+      "geeDataset": "derived:evidence-metrics",
+      "exportMethod": "copy-fallback",
+      "generatedAt": "2026-06-01T19:26:40.071Z",
+      "localPath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/assets/risk.png",
+      "sourcePath": "/Users/tahirtamam/Desktop/NEVARA-2.0/evidence/9c669db8-9fd6-4c02-ad89-c67face0ccb1/20260601T192318-3469ffc4/risk.png",
+      "generationDurationMs": 1
+    }
+  ]
+}

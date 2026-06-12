@@ -7,6 +7,8 @@ import { AuthProvider, useAuth } from "./lib/auth-context";
 import { ThemeProvider } from "./lib/theme-provider";
 import { Navbar } from "./components/navbar";
 import { ComplianceDisclaimer } from "./components/compliance-disclaimer";
+import { NotificationProvider } from "./components/notification-center";
+import { OfflineBanner } from "./components/offline-banner";
 import NewLanding from "./pages/new-landing/Landing";
 import HowItWorks from "./pages/new-landing/HowItWorks";
 import WhyNevara from "./pages/new-landing/WhyNevara";
@@ -20,6 +22,7 @@ import TermsOfService from "./pages/terms";
 import PrivacyPolicy from "./pages/privacy";
 import MRVReport from "./pages/mrv-report";
 import ProjectIntelligenceOverview from "./pages/project-intelligence";
+import PublicProjectPage from "./pages/public-project";
 
 function ProtectedRoute({
   component: Component,
@@ -32,8 +35,13 @@ function ProtectedRoute({
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      <div className="flex flex-col items-center justify-center min-h-screen gap-4 bg-background">
+        <div className="flex items-center gap-2.5 mb-2">
+          <img src="/nivara-ring-logo.png" alt="NEVARA" className="w-8 h-8 object-contain opacity-80" />
+          <span className="font-heading text-xl font-bold tracking-tight text-foreground/70">NEVARA</span>
+        </div>
+        <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+        <p className="text-xs text-muted-foreground">Initialising platform…</p>
       </div>
     );
   }
@@ -65,6 +73,9 @@ function Router() {
         <Route path="/why-nevara" component={WhyNevara} />
         <Route path="/roadmap" component={Roadmap} />
         <Route path="/about" component={About} />
+
+        {/* Public transparency pages — no auth, no navbar */}
+        <Route path="/projects/:id/transparency" component={PublicProjectPage} />
 
         {/* Platform Routes with Navbar */}
         <Route path="/*">
@@ -113,10 +124,13 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <AuthProvider>
-          <TooltipProvider>
-            <Toaster />
-            <Router />
-          </TooltipProvider>
+          <NotificationProvider>
+            <TooltipProvider>
+              <Toaster />
+              <OfflineBanner />
+              <Router />
+            </TooltipProvider>
+          </NotificationProvider>
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>

@@ -1,0 +1,560 @@
+{
+  "schema_version": "1.0",
+  "rule_version": "insight-rules-v1.0",
+  "generation_method": "deterministic-rules-no-llm",
+  "run_id": "20260605T201219-3c43558f",
+  "project_id": "d8dc398c-282e-485e-9802-73c9cad998fe",
+  "generated_at": "2026-06-05T20:13:26.678Z",
+  "insight_count": 8,
+  "insights": [
+    {
+      "id": "overall-condition",
+      "category": "overall",
+      "signal": "neutral",
+      "severity": "info",
+      "title": "Overall ecosystem condition is fair",
+      "summary": "The composite ecosystem health index of 60/100 reflects a fair overall ecological condition.",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "ecosystem.ecosystem_health_index",
+          "label": "Ecosystem health index",
+          "value": 60,
+          "unit": "/100"
+        },
+        {
+          "path": "ecosystem.trust_score",
+          "label": "Evidence trust score",
+          "value": 60,
+          "unit": "/100"
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "OVR-01",
+        "metrics_used": [
+          {
+            "path": "ecosystem.ecosystem_health_index",
+            "label": "Ecosystem health index",
+            "value": 60,
+            "unit": "/100"
+          },
+          {
+            "path": "ecosystem.trust_score",
+            "label": "Evidence trust score",
+            "value": 60,
+            "unit": "/100"
+          }
+        ],
+        "observations_used": [],
+        "thresholds": [
+          {
+            "name": "Healthy ecosystem",
+            "operator": ">=",
+            "threshold": 65,
+            "actual": 60,
+            "triggered": false
+          },
+          {
+            "name": "Poor ecosystem state",
+            "operator": "<",
+            "threshold": 40,
+            "actual": 60,
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "veg-ndvi-level",
+      "category": "vegetation",
+      "signal": "neutral",
+      "severity": "info",
+      "title": "Vegetation cover is moderate",
+      "summary": "Mean NDVI of 0.440 indicates moderate vegetation density. Canopy is present but not yet at a mature, fully closed state.",
+      "recommendation": "Continue routine monitoring to confirm canopy development over subsequent cycles.",
+      "evidence_sources": [
+        {
+          "path": "metrics.vegetation.ndvi_mean",
+          "label": "Mean NDVI",
+          "value": 0.44,
+          "unit": null
+        },
+        {
+          "path": "metrics.vegetation.evi_mean",
+          "label": "Mean EVI",
+          "value": 0.374,
+          "unit": null
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "VEG-01",
+        "metrics_used": [
+          {
+            "path": "metrics.vegetation.ndvi_mean",
+            "label": "Mean NDVI",
+            "value": 0.44,
+            "unit": null
+          },
+          {
+            "path": "metrics.vegetation.evi_mean",
+            "label": "Mean EVI",
+            "value": 0.374,
+            "unit": null
+          }
+        ],
+        "observations_used": [
+          "obs-001",
+          "obs-002",
+          "obs-003"
+        ],
+        "thresholds": [
+          {
+            "name": "Dense canopy",
+            "operator": ">=",
+            "threshold": 0.5,
+            "actual": 0.44,
+            "triggered": false
+          },
+          {
+            "name": "Sparse vegetation",
+            "operator": "<",
+            "threshold": 0.3,
+            "actual": 0.44,
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "veg-trend",
+      "category": "vegetation",
+      "signal": "positive",
+      "severity": "positive",
+      "title": "Vegetation health is improving",
+      "summary": "Vegetation health has improved compared to previous monitoring cycles over 7 monitored years (2020–2026). The multi-year NDVI trajectory is improving.",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "historical.trend_direction",
+          "label": "NDVI trend direction",
+          "value": "improving",
+          "unit": null
+        },
+        {
+          "path": "historical.trend_strength",
+          "label": "Trend strength (NDVI/yr)",
+          "value": 0.0253,
+          "unit": null
+        },
+        {
+          "path": "ecosystem.ndvi_delta_pct",
+          "label": "NDVI change vs baseline",
+          "value": 0,
+          "unit": "%"
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "VEG-02",
+        "metrics_used": [
+          {
+            "path": "historical.trend_direction",
+            "label": "NDVI trend direction",
+            "value": "improving",
+            "unit": null
+          },
+          {
+            "path": "historical.trend_strength",
+            "label": "Trend strength (NDVI/yr)",
+            "value": 0.0253,
+            "unit": null
+          },
+          {
+            "path": "ecosystem.ndvi_delta_pct",
+            "label": "NDVI change vs baseline",
+            "value": 0,
+            "unit": "%"
+          }
+        ],
+        "observations_used": [
+          "obs-005"
+        ],
+        "thresholds": [
+          {
+            "name": "Improving trajectory",
+            "operator": "trend",
+            "threshold": "improving",
+            "actual": "improving",
+            "triggered": true
+          },
+          {
+            "name": "Declining trajectory",
+            "operator": "trend",
+            "threshold": "declining",
+            "actual": "improving",
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "water-moisture",
+      "category": "water",
+      "signal": "neutral",
+      "severity": "info",
+      "title": "Water and moisture levels are adequate",
+      "summary": "Canopy moisture (NDMI 0.286) and surface water signal (NDWI -0.388) are within an adequate range, indicating no acute moisture stress.",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "metrics.vegetation.ndmi_mean",
+          "label": "Mean NDMI (canopy moisture)",
+          "value": 0.286,
+          "unit": null
+        },
+        {
+          "path": "metrics.vegetation.ndwi_mean",
+          "label": "Mean NDWI (surface water)",
+          "value": -0.388,
+          "unit": null
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "WAT-01",
+        "metrics_used": [
+          {
+            "path": "metrics.vegetation.ndmi_mean",
+            "label": "Mean NDMI (canopy moisture)",
+            "value": 0.286,
+            "unit": null
+          },
+          {
+            "path": "metrics.vegetation.ndwi_mean",
+            "label": "Mean NDWI (surface water)",
+            "value": -0.388,
+            "unit": null
+          }
+        ],
+        "observations_used": [
+          "obs-001",
+          "obs-002",
+          "obs-003"
+        ],
+        "thresholds": [
+          {
+            "name": "Moisture stress",
+            "operator": "<",
+            "threshold": -0.15,
+            "actual": 0.286,
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "hydro-status",
+      "category": "hydrology",
+      "signal": "neutral",
+      "severity": "info",
+      "title": "Hydrological conditions are stable",
+      "summary": "Runoff risk is rated low (stress score 12/100), indicating stable hydrological conditions.",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "metrics.hydrology.runoff_risk",
+          "label": "Runoff risk",
+          "value": "low",
+          "unit": null
+        },
+        {
+          "path": "metrics.hydrology.hydro_stress_score",
+          "label": "Hydrological stress score",
+          "value": 12,
+          "unit": "/100"
+        },
+        {
+          "path": "metrics.hydrology.mean_slope",
+          "label": "Mean slope",
+          "value": null,
+          "unit": "°"
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "HYD-01",
+        "metrics_used": [
+          {
+            "path": "metrics.hydrology.runoff_risk",
+            "label": "Runoff risk",
+            "value": "low",
+            "unit": null
+          },
+          {
+            "path": "metrics.hydrology.hydro_stress_score",
+            "label": "Hydrological stress score",
+            "value": 12,
+            "unit": "/100"
+          },
+          {
+            "path": "metrics.hydrology.mean_slope",
+            "label": "Mean slope",
+            "value": null,
+            "unit": "°"
+          }
+        ],
+        "observations_used": [
+          "obs-006",
+          "obs-007"
+        ],
+        "thresholds": [
+          {
+            "name": "High runoff risk",
+            "operator": "==",
+            "threshold": "high",
+            "actual": "low",
+            "triggered": false
+          },
+          {
+            "name": "High hydrological stress",
+            "operator": ">=",
+            "threshold": 60,
+            "actual": 12,
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "restoration-suitability",
+      "category": "restoration",
+      "signal": "opportunity",
+      "severity": "info",
+      "title": "Moderate restoration suitability",
+      "summary": "Restoration suitability scores 64/100 (medium priority), indicating moderate potential for restoration activity.",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "metrics.restoration.suitability_score",
+          "label": "Restoration suitability",
+          "value": 64,
+          "unit": "/100"
+        },
+        {
+          "path": "metrics.restoration.priority_level",
+          "label": "Restoration priority",
+          "value": "medium",
+          "unit": null
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "RES-01",
+        "metrics_used": [
+          {
+            "path": "metrics.restoration.suitability_score",
+            "label": "Restoration suitability",
+            "value": 64,
+            "unit": "/100"
+          },
+          {
+            "path": "metrics.restoration.priority_level",
+            "label": "Restoration priority",
+            "value": "medium",
+            "unit": null
+          }
+        ],
+        "observations_used": [
+          "obs-008"
+        ],
+        "thresholds": [
+          {
+            "name": "High suitability",
+            "operator": ">=",
+            "threshold": 70,
+            "actual": 64,
+            "triggered": false
+          },
+          {
+            "name": "Low suitability",
+            "operator": "<",
+            "threshold": 40,
+            "actual": 64,
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "risk-overall",
+      "category": "risk",
+      "signal": "positive",
+      "severity": "positive",
+      "title": "Ecological risk is low",
+      "summary": "Ecological risk is low at 29/100 (routine urgency), indicating a stable ecological state.",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "metrics.risk.overall_risk_score",
+          "label": "Overall ecological risk",
+          "value": 29,
+          "unit": "/100"
+        },
+        {
+          "path": "metrics.risk.intervention_urgency",
+          "label": "Intervention urgency",
+          "value": "routine",
+          "unit": null
+        },
+        {
+          "path": "metrics.risk.monitoring_priority",
+          "label": "Monitoring priority",
+          "value": "standard",
+          "unit": null
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "RSK-01",
+        "metrics_used": [
+          {
+            "path": "metrics.risk.overall_risk_score",
+            "label": "Overall ecological risk",
+            "value": 29,
+            "unit": "/100"
+          },
+          {
+            "path": "metrics.risk.intervention_urgency",
+            "label": "Intervention urgency",
+            "value": "routine",
+            "unit": null
+          },
+          {
+            "path": "metrics.risk.monitoring_priority",
+            "label": "Monitoring priority",
+            "value": "standard",
+            "unit": null
+          }
+        ],
+        "observations_used": [
+          "obs-009"
+        ],
+        "thresholds": [
+          {
+            "name": "High risk",
+            "operator": ">=",
+            "threshold": 70,
+            "actual": 29,
+            "triggered": false
+          },
+          {
+            "name": "Moderate risk",
+            "operator": "between",
+            "threshold": "40–70",
+            "actual": 29,
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    },
+    {
+      "id": "monitoring-cadence",
+      "category": "monitoring",
+      "signal": "neutral",
+      "severity": "info",
+      "title": "Standard monitoring cadence is appropriate",
+      "summary": "A standard monitoring cadence is appropriate given current indicators (currently quarterly).",
+      "recommendation": null,
+      "evidence_sources": [
+        {
+          "path": "metrics.risk.monitoring_priority",
+          "label": "Recommended monitoring priority",
+          "value": "standard",
+          "unit": null
+        },
+        {
+          "path": "project.monitoring_frequency",
+          "label": "Current monitoring frequency",
+          "value": "quarterly",
+          "unit": null
+        },
+        {
+          "path": "project.next_monitoring_due",
+          "label": "Next monitoring due",
+          "value": "2026-09-03T20:12:22.133Z",
+          "unit": null
+        }
+      ],
+      "confidence": 0.7,
+      "why": {
+        "rule_id": "MON-01",
+        "metrics_used": [
+          {
+            "path": "metrics.risk.monitoring_priority",
+            "label": "Recommended monitoring priority",
+            "value": "standard",
+            "unit": null
+          },
+          {
+            "path": "project.monitoring_frequency",
+            "label": "Current monitoring frequency",
+            "value": "quarterly",
+            "unit": null
+          },
+          {
+            "path": "project.next_monitoring_due",
+            "label": "Next monitoring due",
+            "value": "2026-09-03T20:12:22.133Z",
+            "unit": null
+          }
+        ],
+        "observations_used": [],
+        "thresholds": [
+          {
+            "name": "Intensified monitoring recommended",
+            "operator": "==",
+            "threshold": "increased/intensive",
+            "actual": "standard",
+            "triggered": false
+          }
+        ]
+      },
+      "generated_at": "2026-06-05T20:13:26.678Z"
+    }
+  ],
+  "executive_summary": {
+    "current_condition": "The composite ecosystem health index of 60/100 reflects a fair overall ecological condition. Note: some indices used fallback imagery this cycle, which slightly reduces confidence.",
+    "key_improvements": [
+      "Vegetation health is improving",
+      "Ecological risk is low"
+    ],
+    "key_risks": [],
+    "recommended_attention": [
+      "Continue routine monitoring to confirm canopy development over subsequent cycles."
+    ],
+    "monitoring_outlook": "A standard monitoring cadence is appropriate given current indicators (currently quarterly). The next monitoring cycle is scheduled for 9/4/2026.",
+    "narrative": "Ecological assessment for Tahir, Karnataka, India, based on Sentinel-2 SR Harmonized imagery for the 2026-04-21 to 2026-06-05 window. Current condition: The composite ecosystem health index of 60/100 reflects a fair overall ecological condition. Note: some indices used fallback imagery this cycle, which slightly reduces confidence. The composite ecosystem health index stands at 60 out of 100, with NDVI up 0.0% versus baseline. Key improvements: vegetation health has improved compared to previous monitoring cycles over 7 monitored years (2020–2026). The multi-year NDVI trajectory is improving. ecological risk is low at 29/100 (routine urgency), indicating a stable ecological state. Key risks: no elevated ecological risk signals were detected this cycle. Restoration outlook: restoration suitability scores 64/100 (medium priority), indicating moderate potential for restoration activity. Recommended attention areas: Continue routine monitoring to confirm canopy development over subsequent cycles. Monitoring outlook: A standard monitoring cadence is appropriate given current indicators (currently quarterly). The next monitoring cycle is scheduled for 9/4/2026. All statements above are derived solely from the evidence metrics for this monitoring run and carry traceable source references.",
+    "word_count": 175
+  },
+  "source_digest": {
+    "ndvi_mean": 0.4403,
+    "ndvi_delta_pct": 0,
+    "ecosystem_health_index": 59.9,
+    "overall_risk_score": 28.83,
+    "intervention_urgency": "routine",
+    "suitability_score": 63.81,
+    "trend_direction": "improving",
+    "lst_mean": null,
+    "runoff_risk": "low",
+    "fallback_used": "true"
+  }
+}

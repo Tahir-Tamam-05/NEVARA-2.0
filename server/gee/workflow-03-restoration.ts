@@ -1,5 +1,6 @@
 import ee from "@google/earthengine";
 import { geeInitialized } from "../geeService";
+import { toEePolygonCoords } from "./polygon-util";
 import type { HydrologyResult } from "./workflow-04-dem-hydro";
 
 export type RestorationPriorityLevel = "high" | "medium" | "low";
@@ -139,7 +140,7 @@ export async function runRestorationWorkflow(
   if (!geeInitialized) return mockResult(polygon, startDate, endDate, "not_initialized", hydrologyResult);
 
   try {
-    const region = ee.Geometry.Polygon(polygon).simplify(100);
+    const region = ee.Geometry.Polygon(toEePolygonCoords(polygon)).simplify(100);
 
     const collection = ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
       .filterBounds(region)

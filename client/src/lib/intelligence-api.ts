@@ -231,6 +231,15 @@ async function authFetch(url: string, opts?: RequestInit): Promise<Response> {
   return res;
 }
 
+/** Parse response as JSON only if content-type is JSON; throws a clean error otherwise. */
+async function safeJson(res: Response): Promise<any> {
+  const ct = res.headers.get('content-type') ?? '';
+  if (!ct.includes('json')) {
+    throw new Error(`API route not found or returned non-JSON (status ${res.status})`);
+  }
+  return res.json();
+}
+
 /** POST with JSON body — returns parsed JSON */
 async function authPost(url: string, body?: unknown): Promise<any> {
   const token = localStorage.getItem("bluecarbon_token");
@@ -417,103 +426,58 @@ function fmtDelta(cur: any, prev: any, unit = ""): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const intelligenceApi = {
-  getSummary: async (projectId: string): Promise<IntelligenceSummary> => {
-    const res = await authFetch(`/api/projects/${projectId}/environmental-summary`);
-    if (!res.ok) throw new Error(`Failed to fetch environmental summary (${res.status})`);
-    return res.json();
-  },
-
-  getTimeline: async (projectId: string): Promise<TimelineEvent[]> => {
-    const res = await authFetch(`/api/projects/${projectId}/timeline`);
-    if (!res.ok) throw new Error(`Failed to fetch timeline (${res.status})`);
-    return res.json();
-  },
-
-  getMonitoringTimeline: async (projectId: string) => {
-    const res = await authFetch(`/api/projects/${projectId}/monitoring-timeline`);
-    if (!res.ok) throw new Error(`Failed to fetch monitoring timeline (${res.status})`);
-    return res.json();
-  },
-
-  getHistoricalObservations: async (projectId: string, indicator?: string) => {
-    const url = `/api/projects/${projectId}/historical-observations${indicator ? `?indicator=${indicator}` : ""}`;
-    const res = await authFetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch historical observations (${res.status})`);
-    return res.json();
-  },
-
-  getIndicatorHistory: async (projectId: string, indicator?: string) => {
-    const url = `/api/projects/${projectId}/indicator-history${indicator ? `?indicator=${indicator}` : ""}`;
-    const res = await authFetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch indicator history (${res.status})`);
-    return res.json();
-  },
-
-  getChanges: async (projectId: string) => {
-    const res = await authFetch(`/api/projects/${projectId}/changes`);
-    if (!res.ok) throw new Error(`Failed to fetch changes (${res.status})`);
-    return res.json();
-  },
-
-  getBaselineVsCurrent: async (projectId: string, indicator?: string) => {
-    const url = `/api/projects/${projectId}/baseline-vs-current${indicator ? `?indicator=${indicator}` : ""}`;
-    const res = await authFetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch baseline vs current (${res.status})`);
-    return res.json();
-  },
-
-  getSatelliteArtifacts: async (projectId: string): Promise<SatelliteArtifact[]> => {
-    const res = await authFetch(`/api/projects/${projectId}/satellite-artifacts`);
-    if (!res.ok) throw new Error(`Failed to fetch artifacts (${res.status})`);
-    return res.json();
-  },
-
-  getRegistry: async (projectId: string) => {
-    const res = await authFetch(`/api/projects/${projectId}/registry`);
-    if (!res.ok) throw new Error(`Failed to fetch registry (${res.status})`);
-    return res.json();
+  getSummary: async (projectId: string): Promise<IntelligenceSummary | null> => {
+    try {
+      const res = await authFetch(`/api/projects/${projectId}/environmental-summary`);
+      if (!res.ok) return null;
+      const ct = res.headers.get('content-type') ?? '';
+      if (!ct.includes('json')) return null;
+      return res.json();
+    } catch {
+      return null;
+    }
   },
 
   getReports: async (projectId: string): Promise<ReportRecord[]> => {
     const res = await authFetch(`/api/projects/${projectId}/reports`);
     if (!res.ok) throw new Error(`Failed to fetch reports (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getEvidenceRuns: async (projectId: string): Promise<EvidenceRunList> => {
     const res = await authFetch(`/api/evidence/${projectId}`);
     if (!res.ok) throw new Error(`Failed to fetch evidence runs (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getEvidencePackage: async (projectId: string, runId: string): Promise<EvidencePackageDetail> => {
     const res = await authFetch(`/api/evidence/${projectId}/${runId}`);
     if (!res.ok) throw new Error(`Failed to fetch evidence package (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getEvidenceValidation: async (projectId: string, runId: string): Promise<EvidenceValidationDetail> => {
     const res = await authFetch(`/api/evidence/${projectId}/${runId}/validation`);
     if (!res.ok) throw new Error(`Failed to fetch evidence validation (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getEvidenceAssets: async (projectId: string, runId: string): Promise<EvidenceAssetInventory> => {
     const res = await authFetch(`/api/evidence/${projectId}/${runId}/assets`);
     if (!res.ok) throw new Error(`Failed to fetch evidence assets (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getReportReview: async (projectId: string, runId: string): Promise<ReviewResponse> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/review`);
     if (!res.ok) throw new Error(`Failed to fetch report review (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   buildEvidenceReport: async (projectId: string, runId: string) => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/build`);
     if (!res.ok) throw new Error(`Failed to build evidence report (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   // ── Review lifecycle mutations ────────────────────────────────────────────
@@ -545,7 +509,7 @@ export const intelligenceApi = {
   getMRVStatus: async (projectId: string) => {
     const res = await authFetch(`/api/mrv/${projectId}`);
     if (!res.ok) throw new Error(`Failed to fetch MRV status (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   // ── Release & Audit APIs ─────────────────────────────────────────────────
@@ -553,19 +517,19 @@ export const intelligenceApi = {
   getReleases: async (projectId: string, runId: string): Promise<ReleaseHistoryResponse> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/releases`);
     if (!res.ok) throw new Error(`Failed to fetch releases (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getLatestRelease: async (projectId: string, runId: string): Promise<{ release: ReleaseRecord | null }> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/releases/latest`);
     if (!res.ok) throw new Error(`Failed to fetch latest release (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   getAuditHistory: async (projectId: string, runId: string): Promise<AuditHistoryResponse> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/audit`);
     if (!res.ok) throw new Error(`Failed to fetch audit history (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   createRelease: (projectId: string, runId: string, releaseNotes?: string) =>
@@ -577,7 +541,7 @@ export const intelligenceApi = {
   checkReleaseEligibility: async (projectId: string, runId: string): Promise<{ eligibility: ReleaseEligibilityResult }> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/release/eligibility`);
     if (!res.ok) throw new Error(`Failed to check release eligibility (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   /** Get the latest org release record (singular /release/latest path). */
@@ -587,14 +551,14 @@ export const intelligenceApi = {
   ): Promise<{ release: OrgReleaseRecord | null; history: OrgReleaseHistoryEntry[] }> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/release/latest`);
     if (!res.ok) throw new Error(`Failed to fetch latest org release (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   /** Get the org release summary for the hub release panel. */
   getOrgReleaseSummary: async (projectId: string, runId: string): Promise<OrgReleaseSummary> => {
     const res = await authFetch(`/api/reports/${projectId}/${runId}/release/summary`);
     if (!res.ok) throw new Error(`Failed to fetch org release summary (${res.status})`);
-    return res.json();
+    return safeJson(res);
   },
 
   // ── Organization Release mutations (verifier/admin only) ─────────────────

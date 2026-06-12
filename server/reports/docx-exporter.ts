@@ -62,23 +62,43 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
     <w:name w:val="Normal"/>
+    <w:pPr><w:spacing w:after="120"/></w:pPr>
     <w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/><w:color w:val="1F2937"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Title">
     <w:name w:val="Title"/>
-    <w:rPr><w:b/><w:sz w:val="34"/><w:szCs w:val="34"/><w:color w:val="111827"/></w:rPr>
+    <w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr>
+    <w:rPr><w:b/><w:sz w:val="36"/><w:szCs w:val="36"/><w:color w:val="064E3B"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Subtitle">
+    <w:name w:val="Subtitle"/>
+    <w:pPr><w:spacing w:before="0" w:after="200"/></w:pPr>
+    <w:rPr><w:sz w:val="22"/><w:szCs w:val="22"/><w:color w:val="6B7280"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Meta">
+    <w:name w:val="Meta"/>
+    <w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr>
+    <w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/><w:color w:val="9CA3AF"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading1">
     <w:name w:val="heading 1"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
+    <w:pPr><w:spacing w:before="280" w:after="120"/></w:pPr>
     <w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/><w:color w:val="065F46"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
-    <w:rPr><w:b/><w:sz w:val="24"/><w:szCs w:val="24"/><w:color w:val="374151"/></w:rPr>
+    <w:pPr><w:spacing w:before="200" w:after="80"/></w:pPr>
+    <w:rPr><w:b/><w:sz w:val="22"/><w:szCs w:val="22"/><w:color w:val="374151"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Caption">
+    <w:name w:val="Caption"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr><w:jc w:val="center"/><w:spacing w:before="60" w:after="200"/></w:pPr>
+    <w:rPr><w:i/><w:sz w:val="18"/><w:szCs w:val="18"/><w:color w:val="6B7280"/></w:rPr>
   </w:style>
 </w:styles>`;
 
@@ -91,17 +111,43 @@ function xmlEscape(value: unknown): string {
     .replace(/'/g, "&apos;");
 }
 
-function paragraph(text: string, style?: "Title" | "Heading1" | "Heading2"): string {
+function paragraph(text: string, style?: "Title" | "Subtitle" | "Meta" | "Heading1" | "Heading2" | "Caption"): string {
   const styleXml = style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : "";
   return `<w:p>${styleXml}<w:r><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`;
 }
 
+function pageBreak(): string {
+  return `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+}
+
 function tableXml(table: DocxTable): string {
-  const rows = table.rows.map((row) => {
-    const cells = row.map((cell) => (
-      `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${paragraph(cell)}</w:tc>`
-    )).join("");
-    return `<w:tr>${cells}</w:tr>`;
+  // Total usable width: 12240 (page) - 1800 (margins) = 10440 twips
+  const TOTAL_WIDTH = 10440;
+  const colCount = table.rows[0]?.length ?? 2;
+  // 2-column tables: label 30% / value 70% for readability
+  const colWidths: number[] = colCount === 2
+    ? [Math.round(TOTAL_WIDTH * 0.3), Math.round(TOTAL_WIDTH * 0.7)]
+    : Array.from({ length: colCount }, () => Math.round(TOTAL_WIDTH / colCount));
+
+  const rows = table.rows.map((row, rowIndex) => {
+    const isHeader = rowIndex === 0;
+    // Alternating shading: header = dark green, odd data = white, even data = light grey
+    const dataRowFill = !isHeader && rowIndex % 2 === 0 ? "F0FDF4" : "FFFFFF";
+
+    const cells = row.map((cell, colIndex) => {
+      const colW = colWidths[colIndex] ?? Math.round(TOTAL_WIDTH / colCount);
+      const cellPara = isHeader
+        ? `<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="20"/><w:szCs w:val="20"/><w:color w:val="FFFFFF"/></w:rPr><w:t xml:space="preserve">${xmlEscape(cell)}</w:t></w:r></w:p>`
+        : `<w:p><w:pPr><w:pStyle w:val="Normal"/><w:spacing w:before="60" w:after="60"/></w:pPr><w:r><w:rPr>${colIndex === 0 ? "<w:b/><w:color w:val=\"374151\"/>" : "<w:color w:val=\"1F2937\"/>"}</w:rPr><w:t xml:space="preserve">${xmlEscape(cell)}</w:t></w:r></w:p>`;
+      const shading = isHeader
+        ? `<w:shd w:val="clear" w:color="auto" w:fill="065F46"/>`
+        : `<w:shd w:val="clear" w:color="auto" w:fill="${dataRowFill}"/>`;
+      return `<w:tc><w:tcPr><w:tcW w:w="${colW}" w:type="dxa"/>${shading}</w:tcPr>${cellPara}</w:tc>`;
+    }).join("");
+    const rowProps = isHeader
+      ? `<w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>`
+      : `<w:trPr><w:cantSplit/></w:trPr>`;
+    return `<w:tr>${rowProps}${cells}</w:tr>`;
   }).join("");
 
   return [
@@ -109,18 +155,25 @@ function tableXml(table: DocxTable): string {
     `<w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="TableGrid"/>
-        <w:tblW w:w="0" w:type="auto"/>
+        <w:tblW w:w="${TOTAL_WIDTH}" w:type="dxa"/>
         <w:tblBorders>
           <w:top w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
-          <w:left w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
+          <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
           <w:bottom w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
-          <w:right w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
-          <w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
-          <w:insideV w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>
+          <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+          <w:insideH w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>
+          <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
         </w:tblBorders>
+        <w:tblCellMar>
+          <w:top w:w="80" w:type="dxa"/>
+          <w:left w:w="120" w:type="dxa"/>
+          <w:bottom w:w="80" w:type="dxa"/>
+          <w:right w:w="120" w:type="dxa"/>
+        </w:tblCellMar>
       </w:tblPr>
       ${rows}
-    </w:tbl>`,
+    </w:tbl>
+    <w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>`,
   ].join("");
 }
 
@@ -204,16 +257,40 @@ async function prepareImages(model: DocxReportModel): Promise<{ images: Prepared
   return { images, mediaEntries };
 }
 
+function separatorParagraph(): string {
+  return `<w:p>
+    <w:pPr>
+      <w:pBdr>
+        <w:bottom w:val="single" w:sz="6" w:space="1" w:color="065F46"/>
+      </w:pBdr>
+      <w:spacing w:before="40" w:after="200"/>
+    </w:pPr>
+  </w:p>`;
+}
+
 function documentXml(model: DocxReportModel, preparedImages: PreparedImage[]): string {
   const imagesByPath = new Map(preparedImages.map((image) => [image.path, image]));
   let imageDocId = 1;
+
+  const generatedDate = new Date(model.generatedAt).toLocaleDateString("en-GB", {
+    day: "2-digit", month: "long", year: "numeric",
+  });
+
   const body: string[] = [
+    paragraph("NEVARA MRV Platform", "Meta"),
     paragraph(model.title, "Title"),
-    ...(model.subtitle ? [paragraph(model.subtitle)] : []),
-    paragraph(`Generated at: ${model.generatedAt}`),
+    ...(model.subtitle ? [paragraph(model.subtitle, "Subtitle")] : []),
+    separatorParagraph(),
+    paragraph(`Confidential Ecological Monitoring Report  ·  Generated ${generatedDate}  ·  NEVARA MRV v2.0`, "Meta"),
+    `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr></w:p>`,
   ];
 
-  for (const section of model.sections) {
+  for (let sectionIndex = 0; sectionIndex < model.sections.length; sectionIndex++) {
+    const section = model.sections[sectionIndex];
+    // Page break before every section except the first
+    if (sectionIndex > 0) {
+      body.push(pageBreak());
+    }
     body.push(paragraph(section.title, "Heading1"));
     for (const text of section.paragraphs ?? []) {
       body.push(paragraph(text));
@@ -224,12 +301,15 @@ function documentXml(model: DocxReportModel, preparedImages: PreparedImage[]): s
     for (const image of section.images ?? []) {
       const prepared = imagesByPath.get(image.path);
       if (!prepared) {
-        body.push(paragraph(`Image unavailable: ${image.title}`));
+        body.push(paragraph(`[Image unavailable: ${image.title}]`));
         continue;
       }
-      body.push(paragraph(prepared.title, "Heading2"));
       body.push(imageXml(prepared, imageDocId));
       imageDocId += 1;
+      // Image caption using altText as the descriptive caption
+      if (prepared.altText && prepared.altText !== prepared.title) {
+        body.push(paragraph(`Figure: ${prepared.altText}`, "Caption"));
+      }
     }
   }
 

@@ -128,13 +128,17 @@ async function assetRecord(params: {
   };
 }
 
-async function manifestAssetRecord(filePath: string, filename: string) {
+async function manifestAssetRecord(filePath: string, filename: string, prior?: { source?: string; dataset?: string | null; acquisition_date?: string | null }) {
   return {
     filename,
     path: filePath,
     size_bytes: await fileSize(filePath),
     checksum_sha256: await fileChecksum(filePath),
     generated_at: new Date().toISOString(),
+    // Preserve real-imagery provenance through the assets/ copy.
+    ...(prior?.source ? { source: prior.source } : {}),
+    ...(prior?.dataset ? { dataset: prior.dataset } : {}),
+    ...(prior?.acquisition_date ? { acquisition_date: prior.acquisition_date } : {}),
   };
 }
 
@@ -213,12 +217,16 @@ export class EvidenceExportService {
 
       if (legacyPath) {
         await copyFallback(legacyPath, outputPath);
+        // Preserve real-imagery provenance: if the root asset was a real GEE
+        // download, surface it as such rather than a generic legacy copy.
+        const priorAsset = manifest?.assets.find((a) => a.filename === filename) as any;
+        const isRealGee = priorAsset?.source === "gee";
         records.push(await assetRecord({
           filename,
-          status: "fallback",
-          assetSource: "legacy-root",
-          geeDataset: exportMetadata?.sourceDataset ?? null,
-          exportMethod: "copy-fallback",
+          status: isRealGee ? "exported" : "fallback",
+          assetSource: isRealGee ? "gee" : "legacy-root",
+          geeDataset: priorAsset?.dataset ?? exportMetadata?.sourceDataset ?? null,
+          exportMethod: isRealGee ? "gee-thumbnail" : "copy-fallback",
           localPath: outputPath,
           sourcePath: legacyPath,
           startedAt,
@@ -240,10 +248,11 @@ export class EvidenceExportService {
 
     if (manifest) {
       const existingAssets = manifest.assets.filter((asset) => !asset.path.includes(`${path.sep}${EVIDENCE_ASSETS_DIRNAME}${path.sep}`));
+      const priorByFilename = new Map(manifest.assets.map((a) => [a.filename, a as any]));
       const materializedAssets = await Promise.all(
         records
           .filter((record) => record.localPath && fs.existsSync(record.localPath))
-          .map((record) => manifestAssetRecord(record.localPath!, record.filename)),
+          .map((record) => manifestAssetRecord(record.localPath!, record.filename, priorByFilename.get(record.filename))),
       );
       await writeJsonFile(evidenceDir, "evidence-manifest.json", {
         ...manifest,

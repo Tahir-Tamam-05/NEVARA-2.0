@@ -1,5 +1,6 @@
 import ee from "@google/earthengine";
 import { geeInitialized } from "../geeService";
+import { toEePolygonCoords } from "./polygon-util";
 
 export interface LSTResult {
   lst_mean: number | null;
@@ -38,7 +39,7 @@ export async function runLSTWorkflow(
   if (!geeInitialized) return mockResult("not_initialized");
 
   try {
-    const region = ee.Geometry.Polygon(polygon).simplify(100);
+    const region = ee.Geometry.Polygon(toEePolygonCoords(polygon)).simplify(100);
 
     const cloudFilter = (img: any) => {
       const qa = img.select("QA_PIXEL");

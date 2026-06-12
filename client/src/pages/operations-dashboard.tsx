@@ -12,17 +12,29 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { SubtleOceanBackground } from '@/components/ocean-background';
 import { StatusBadge } from '@/components/status-badge';
 import { MRVScoreBadge } from '@/components/mrv-score-badge';
 import { MRVWorkflow } from '@/components/mrv-workflow';
+import { ActivityTimeline } from '@/components/activity-timeline';
+import { useNotifications } from '@/components/notification-center';
 import {
   Building2, Globe, FolderOpen, Clock, Satellite, FileCheck, Layers, Map as MapIcon,
   Search, ChevronDown, ChevronUp, FileText, CheckCircle, CheckCircle2, XCircle,
   MessageSquare, MapPin, Loader2, Activity, TreePine, RefreshCw,
-  TrendingUp, ArrowRight,
+  TrendingUp, ArrowRight, AlertTriangle, ShieldAlert, Zap,
 } from 'lucide-react';
 import type { Project } from '@shared/schema';
+import { safeErrorMsg } from '@/lib/safe-error';
+import { MonitoringQueuePanel } from '@/components/monitoring/monitoring-queue-panel';
+import { MonitoringOverview } from '@/components/monitoring/monitoring-overview';
+import { MonitoringCalendar } from '@/components/monitoring/monitoring-calendar';
+import { useMonitoringReminders } from '@/hooks/use-monitoring-reminders';
+import { ReviewInbox } from '@/components/review/review-inbox';
+import { useReviewInboxNotifications } from '@/hooks/use-review-notifications';
+import { PortfolioInsights } from '@/components/intelligence/portfolio-insights';
+import { PortfolioIntelligencePanel } from '@/components/intelligence/portfolio-intelligence-panel';
 
 const GISLandMap = lazy(() => import('@/components/gis-land-map'));
 
@@ -195,8 +207,11 @@ function OpsProjectCard({ project, setSelectedProject, mintingEnabled, intellige
     queryFn: async () => {
       const res = await fetch(`/api/mrv/${project.id}`);
       if (!res.ok) throw new Error('MRV fetch failed');
+      const ct = res.headers.get('content-type') ?? '';
+      if (!ct.includes('json')) return null;
       return res.json();
     },
+    throwOnError: false,
     refetchInterval: (q: any) => (q?.state?.data?.status === 'PENDING' ? 3000 : false),
   });
 
@@ -216,7 +231,7 @@ function OpsProjectCard({ project, setSelectedProject, mintingEnabled, intellige
       queryClient.invalidateQueries({ queryKey: ['/api/projects'] });
     },
     onError: (err: Error) => {
-      toast({ title: 'MRV trigger failed', description: err.message, variant: 'destructive' });
+      toast({ title: 'MRV trigger failed', description: safeErrorMsg(err, 'Could not start the satellite analysis. Please try again.'), variant: 'destructive' });
     },
   });
 
@@ -365,6 +380,13 @@ export default function OperationsDashboard() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
+  const { push: pushNotification } = useNotifications();
+
+  // OPS-1: emit monitoring reminders into the notification centre.
+  useMonitoringReminders({ linkBase: '/operations/project' });
+  // OPS-2: emit clarification inbox reminders (responses + overdue).
+  useReviewInboxNotifications({ linkBase: '/operations/project' });
+
   // Dialog state
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
@@ -372,6 +394,8 @@ export default function OperationsDashboard() {
   const [rejectionReasonCode, setRejectionReasonCode] = useState('');
   const [rejectionComment, setRejectionComment] = useState('');
   const [clarificationNote, setClarificationNote] = useState('');
+  const [verifierNote, setVerifierNote] = useState('');
+  const [showCommandCenter, setShowCommandCenter] = useState(true);
 
   // Filter / search state
   const [queueSearch, setQueueSearch] = useState('');
@@ -427,16 +451,17 @@ export default function OperationsDashboard() {
       setRejectionReasonCode('');
       setRejectionComment('');
       setClarificationNote('');
-      const labels: Record<string, { title: string; description: string }> = {
-        approve: { title: 'Project approved', description: 'Verification complete and monitoring initialised' },
-        reject: { title: 'Project rejected', description: 'The contributor has been notified' },
-        clarify: { title: 'Clarification requested', description: 'The contributor has been asked for more information' },
+      const labels: Record<string, { title: string; description: string; category: any }> = {
+        approve: { title: 'Project approved', description: 'Verification complete and monitoring initialised', category: 'report_approved' },
+        reject: { title: 'Project rejected', description: 'The contributor has been notified', category: 'report_rejected' },
+        clarify: { title: 'Clarification requested', description: 'The contributor has been asked for more information', category: 'validation_failed' },
       };
-      const l = labels[variables.action] ?? { title: 'Done', description: '' };
+      const l = labels[variables.action] ?? { title: 'Done', description: '', category: 'report_approved' };
       toast({ title: l.title, description: l.description });
+      pushNotification({ category: l.category, title: l.title, body: `${(selectedProject as any)?.name ?? 'Project'}: ${l.description}` });
     },
     onError: (err: any) => {
-      toast({ variant: 'destructive', title: 'Action failed', description: err?.message || 'Could not complete the review action' });
+      toast({ variant: 'destructive', title: 'Action failed', description: safeErrorMsg(err, 'Could not complete the review action. Please try again.') });
     },
   });
 
@@ -535,12 +560,29 @@ export default function OperationsDashboard() {
 
   const isLoading = allLoading || pendingLoading;
 
+  // ── High-risk project detection ──────────────────────────────────────────────
+  const highRiskProjects = useMemo(() => {
+    return pendingProjects.filter((p) => {
+      const area = projectArea(p);
+      const hasNoProof = !(p as any).proofFileUrl;
+      const isLargeArea = area > 50_000;
+      const isNeedsClarification = (p.status as string) === 'needs_clarification';
+      return hasNoProof || isLargeArea || isNeedsClarification;
+    });
+  }, [pendingProjects]);
+
+  const mrvRunningProjects = useMemo(() =>
+    allProjects.filter((p) => {
+      const s = ((p as any).mrvStatus || '').toUpperCase();
+      return s === 'RUNNING' || s === 'PENDING';
+    }), [allProjects]);
+
   // ── Render ────────────────────────────────────────────────────────────────────
 
   return (
     <div className="min-h-screen">
       <SubtleOceanBackground />
-      <div className="container mx-auto px-6 py-8 space-y-10 max-w-screen-2xl">
+      <div className="container mx-auto px-6 py-8 space-y-10 max-w-screen-2xl page-enter">
 
         {/* ── Header ── */}
         <div className="flex items-start justify-between">
@@ -549,9 +591,9 @@ export default function OperationsDashboard() {
               <div className="w-2 h-2 rounded-full bg-cyan-500 animate-pulse" />
               <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">NEVARA Operations</span>
             </div>
-            <h1 className="text-3xl font-heading font-bold tracking-tight">Portfolio Dashboard</h1>
+            <h1 className="text-3xl font-heading font-bold tracking-tight">Ecological Operations Center</h1>
             <p className="text-muted-foreground mt-1 text-sm">
-              Ecological monitoring portfolio across all organisations · {format(new Date(), 'EEEE, MMMM d yyyy')}
+              Monitoring portfolio · {allProjects.length} project{allProjects.length !== 1 ? 's' : ''} · {format(new Date(), 'EEEE, MMMM d yyyy')}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={handleRefresh} className="gap-2 shrink-0">
@@ -573,13 +615,186 @@ export default function OperationsDashboard() {
               sub="across all orgs" iconColor="text-violet-500" iconBg="bg-violet-500/10" isLoading={isLoading} />
             <KpiCard icon={Clock} label="Pending Reviews" value={isLoading ? '—' : kpis.pendingReviews}
               sub="awaiting action" iconColor="text-amber-500" iconBg="bg-amber-500/10" isLoading={isLoading} />
-            <KpiCard icon={Satellite} label="Active MRV" value={isLoading ? '—' : kpis.activeMrv}
+            <KpiCard icon={Satellite} label="Active Monitoring Cycles" value={isLoading ? '—' : kpis.activeMrv}
               sub="analyses running" iconColor="text-sky-500" iconBg="bg-sky-500/10" isLoading={isLoading} />
-            <KpiCard icon={FileCheck} label="Reports Done" value={isLoading ? '—' : kpis.completedReports}
-              sub="MRV complete" iconColor="text-emerald-500" iconBg="bg-emerald-500/10" isLoading={isLoading} />
+            <KpiCard icon={FileCheck} label="Completed Reports" value={isLoading ? '—' : kpis.completedReports}
+              sub="monitoring complete" iconColor="text-emerald-500" iconBg="bg-emerald-500/10" isLoading={isLoading} />
             <KpiCard icon={TreePine} label="Area Monitored" value={isLoading ? '—' : formatHa(kpis.totalArea)}
               sub="total hectares" iconColor="text-lime-600" iconBg="bg-lime-500/10" isLoading={isLoading} />
           </div>
+        </section>
+
+        {/* ────────────────────────────────────────────────────────────────────
+            VERIFIER COMMAND CENTER — alerts + quick action queue
+        ──────────────────────────────────────────────────────────────────── */}
+        {(highRiskProjects.length > 0 || mrvRunningProjects.length > 0) && (
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-500" />
+                <span className="text-sm font-semibold">Verification Command Center</span>
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  {highRiskProjects.length} alert{highRiskProjects.length !== 1 ? 's' : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCommandCenter((v) => !v)}
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+              >
+                {showCommandCenter ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                {showCommandCenter ? 'Collapse' : 'Expand'}
+              </button>
+            </div>
+
+            {showCommandCenter && (
+              <div className="space-y-3 anim-fade-up">
+                {/* High-risk alert strip */}
+                {highRiskProjects.length > 0 && (
+                  <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 overflow-hidden">
+                    <div className="flex items-center gap-2 px-5 py-3 border-b border-amber-500/15">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                        High-Priority Reviews
+                      </span>
+                      <span className="text-[10px] text-amber-600/70 dark:text-amber-400/70 ml-auto">
+                        {highRiskProjects.length} project{highRiskProjects.length !== 1 ? 's' : ''} flagged
+                      </span>
+                    </div>
+                    <div className="divide-y divide-amber-500/10">
+                      {highRiskProjects.map((p) => {
+                        const hasNoProof = !(p as any).proofFileUrl;
+                        const isLargeArea = projectArea(p) > 50_000;
+                        const isNeedsClarification = (p.status as string) === 'needs_clarification';
+                        const flags = [
+                          hasNoProof && 'No documentation',
+                          isLargeArea && 'Large area (>50k ha)',
+                          isNeedsClarification && 'Awaiting clarification',
+                        ].filter(Boolean);
+                        return (
+                          <div key={p.id} className="flex items-center justify-between gap-4 px-5 py-3 hover:bg-amber-500/5 transition-colors">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-semibold truncate">{(p as any).name}</span>
+                                {flags.map((f) => (
+                                  <Badge key={f as string} variant="outline" className="text-[9px] px-1.5 h-4 border-amber-500/30 text-amber-600 dark:text-amber-400">
+                                    {f}
+                                  </Badge>
+                                ))}
+                              </div>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {(p as any).ecosystemType} · {formatHa(projectArea(p))} · {(p as any).organizationName || '—'}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5 text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                                onClick={() => handleApprove(p.id)}
+                                disabled={reviewMutation.isPending}
+                              >
+                                <CheckCircle2 className="w-3 h-3 mr-1" />
+                                Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5 text-xs border-red-500/30 text-red-500 hover:bg-red-500/10"
+                                onClick={() => { setSelectedProject(p); setShowRejectDialog(true); }}
+                              >
+                                <XCircle className="w-3 h-3 mr-1" />
+                                Reject
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2.5 text-xs"
+                                onClick={() => setLocation(`/operations/project/${p.id}`)}
+                              >
+                                <Layers className="w-3 h-3 mr-1" />
+                                Review
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Active MRV monitoring strip */}
+                {mrvRunningProjects.length > 0 && (
+                  <div className="rounded-2xl border border-teal-500/20 bg-teal-500/5 overflow-hidden">
+                    <div className="flex items-center gap-2 px-5 py-3 border-b border-teal-500/15">
+                      <Satellite className="w-3.5 h-3.5 text-teal-500 animate-pulse" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+                        Satellite Analyses In Progress
+                      </span>
+                      <span className="text-[10px] text-teal-600/70 dark:text-teal-400/70 ml-auto">
+                        {mrvRunningProjects.length} active
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-0 divide-y md:divide-y-0 md:divide-x divide-teal-500/10">
+                      {mrvRunningProjects.map((p) => (
+                        <div key={p.id} className="flex items-center gap-3 px-5 py-3">
+                          <Loader2 className="w-4 h-4 text-teal-500 animate-spin flex-shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold truncate">{(p as any).name}</p>
+                            <p className="text-xs text-muted-foreground">{(p as any).ecosystemType} · Analysis running</p>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs shrink-0"
+                            onClick={() => setLocation(`/operations/project/${p.id}`)}
+                          >
+                            <Zap className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ────────────────────────────────────────────────────────────────────
+            SECTION 1.5 — Monitoring Scheduler & Automation (PHASE OPS-1)
+        ──────────────────────────────────────────────────────────────────── */}
+        <section className="space-y-6">
+          <MonitoringQueuePanel linkBase="/operations/project" />
+          <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
+            <div className="xl:col-span-2">
+              <MonitoringOverview linkBase="/operations/project" canEdit title="Schedule Pipeline" />
+            </div>
+            <div className="xl:col-span-3">
+              <MonitoringCalendar linkBase="/operations/project" />
+            </div>
+          </div>
+        </section>
+
+        {/* ────────────────────────────────────────────────────────────────────
+            SECTION 1.6 — Review Inbox & Clarifications (PHASE OPS-2)
+        ──────────────────────────────────────────────────────────────────── */}
+        <section>
+          <ReviewInbox linkBase="/operations/project" />
+        </section>
+
+        {/* ────────────────────────────────────────────────────────────────────
+            SECTION 1.7 — Portfolio Ecological Insights (PHASE AI-1)
+        ──────────────────────────────────────────────────────────────────── */}
+        <section>
+          <PortfolioInsights linkBase="/operations/project" />
+        </section>
+
+        {/* ────────────────────────────────────────────────────────────────────
+            SECTION 1.8 — Executive Portfolio Intelligence (PHASE AI-2)
+        ──────────────────────────────────────────────────────────────────── */}
+        <section>
+          <PortfolioIntelligencePanel linkBase="/operations/project" />
         </section>
 
         {/* ────────────────────────────────────────────────────────────────────
@@ -901,6 +1116,17 @@ export default function OperationsDashboard() {
           </Card>
         </section>
 
+        {/* ────────────────────────────────────────────────────────────────────
+            SECTION 5 — Platform Activity Log
+        ──────────────────────────────────────────────────────────────────── */}
+        <section>
+          <ActivityTimeline
+            title="Platform Activity Log"
+            limit={30}
+            className="shadow-sm"
+          />
+        </section>
+
       </div>
 
       {/* ── Review Dialog ── */}
@@ -1039,6 +1265,23 @@ export default function OperationsDashboard() {
                     )}
                   </div>
                 </div>
+                {/* Verifier Notes */}
+                <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <MessageSquare className="w-3.5 h-3.5 text-violet-500" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                      Verifier Notes (Internal)
+                    </span>
+                  </div>
+                  <Textarea
+                    value={verifierNote}
+                    onChange={(e) => setVerifierNote(e.target.value)}
+                    placeholder="Add internal verification notes, risk observations, or compliance remarks… (not visible to contributors)"
+                    rows={2}
+                    className="text-xs bg-transparent border-violet-500/20 focus:border-violet-500/50 resize-none"
+                  />
+                </div>
+
                 <DialogFooter className="mt-6 flex flex-col sm:flex-row gap-2 border-t pt-4">
                   <Button variant="outline" onClick={() => setSelectedProject(null)}>Close</Button>
                   <Button variant="outline" className="bg-blue-600 hover:bg-blue-700 text-white border-0"
@@ -1047,12 +1290,12 @@ export default function OperationsDashboard() {
                     <MessageSquare className="w-4 h-4 mr-2" />Request Clarification
                   </Button>
                   <Button variant="destructive" onClick={() => setShowRejectDialog(true)} disabled={reviewMutation.isPending || isRemoved}>
-                    <XCircle className="w-4 h-4 mr-2" />Reject Project
+                    <XCircle className="w-4 h-4 mr-2" />Reject
                   </Button>
                   <Button onClick={() => { setSelectedProject(null); handleApprove(selectedProject.id); }}
                     disabled={reviewMutation.isPending || !mintingEnabled || isRemoved}
                     className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                    <CheckCircle className="w-4 h-4 mr-2" />Approve Project
+                    <CheckCircle2 className="w-4 h-4 mr-2" />Approve &amp; Verify
                   </Button>
                 </DialogFooter>
               </>

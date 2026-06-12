@@ -30,6 +30,19 @@ const REPORT_SECTIONS = [
   { id: 'risk',       filename: 'risk.png',               title: 'Ecological Risk Assessment',  icon: AlertTriangle, color: 'text-red-600' },
 ] as const;
 
+const SECTION_META: Record<string, { dataset: string; purpose: string; colorScale?: string }> = {
+  boundary:    { dataset: 'Project GeoJSON boundary',                    purpose: 'Site delineation and area verification', colorScale: 'Blue boundary polygon on satellite base layer' },
+  truecolor:   { dataset: 'Sentinel-2 SR Harmonized (B4/B3/B2)',         purpose: 'Visual land-cover and canopy inspection', colorScale: 'Natural colour: green = vegetation, blue = water, grey/brown = bare soil or built-up' },
+  ndvi:        { dataset: 'Sentinel-2 SR (B8/B4 ratio)',                 purpose: 'Vegetation health and density assessment', colorScale: 'Colour scale: dark green = high NDVI (dense healthy vegetation) → yellow → red = low NDVI (sparse or degraded cover)' },
+  ndwi:        { dataset: 'Sentinel-2 SR (B3/B8 ratio)',                 purpose: 'Surface water and moisture stress detection', colorScale: 'Colour scale: blue = high moisture / open water (NDWI > 0) → white → brown = dry stress (NDWI < −0.3)' },
+  lulc:        { dataset: 'Google Dynamic World v1',                     purpose: 'Land-use and land-cover classification', colorScale: 'Class colours: dark green = trees/vegetation, cyan = water, yellow = crops, grey = built-up, tan = bare ground' },
+  lst:         { dataset: 'Landsat 8/9 Collection 2 (ST_B10)',           purpose: 'Land surface temperature and thermal stress', colorScale: 'Colour scale: blue = cool (< 25 °C) → green → yellow → red = hot (> 40 °C)' },
+  historical:  { dataset: 'Sentinel-2 SR annual composites (2020–present)', purpose: 'Multi-year vegetation trajectory analysis', colorScale: 'Line chart: x-axis = year (2020–2026), y-axis = NDVI mean. Upward slope indicates vegetation recovery.' },
+  hydrology:   { dataset: 'SRTM 30m DEM + Sentinel-2',                  purpose: 'Terrain hydrology and runoff risk assessment', colorScale: 'Colour scale: blue = low-lying / high-flow accumulation → green → brown = elevated / low water retention' },
+  restoration: { dataset: 'Multi-index composite (NDVI + NDWI + slope)', purpose: 'Restoration suitability scoring', colorScale: 'Colour scale: dark green = high suitability (score > 70) → yellow → red = low suitability (score < 30)' },
+  risk:        { dataset: 'Aggregated multi-domain indicators',          purpose: 'Ecological risk and intervention priority', colorScale: 'Colour scale: green = low risk (score < 30) → amber = moderate risk → red = high risk (score > 70)' },
+};
+
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
 function fmt(v: any, fallback = '—'): string {
@@ -91,6 +104,7 @@ function EvidenceSection({
   failedImgs,
   onImgError,
   flip,
+  captureDate,
 }: {
   section: typeof REPORT_SECTIONS[number];
   runId: string;
@@ -101,34 +115,44 @@ function EvidenceSection({
   failedImgs: Set<string>;
   onImgError: (f: string) => void;
   flip?: boolean;
+  captureDate?: string;
 }) {
   const Icon = section.icon;
   const token = localStorage.getItem('bluecarbon_token');
   const src = `/api/evidence/${projectId}/${runId}/asset/${section.filename}${token ? `?token=${token}` : ''}`;
   const failed = failedImgs.has(section.filename);
+  const meta = SECTION_META[section.id];
 
   return (
     <Card className="overflow-hidden border-muted/60">
       <div className={`flex flex-col ${flip ? 'lg:flex-row-reverse' : 'lg:flex-row'}`}>
         {/* Image pane */}
-        <div className="lg:w-2/5 shrink-0 bg-muted/10 flex items-center justify-center min-h-[220px]">
+        <div className="lg:w-2/5 shrink-0 bg-muted/10 flex flex-col min-h-[220px]">
           {failed ? (
-            <div className="flex flex-col items-center gap-2 text-muted-foreground p-8">
+            <div className="flex-1 flex flex-col items-center justify-center gap-2 text-muted-foreground p-8">
               <ImageIcon className="w-10 h-10 opacity-30" />
               <span className="text-xs">Image not available</span>
             </div>
           ) : (
-            <img
-              src={src}
-              alt={section.title}
-              loading="lazy"
-              className="w-full h-full object-cover"
-              onLoad={() => console.debug(`[evidence-asset] render:ok ${section.filename} run=${runId}`)}
-              onError={() => {
-                console.warn(`[evidence-asset] render:fail ${section.filename} url=${src}`);
-                onImgError(section.filename);
-              }}
-            />
+            <>
+              <img
+                src={src}
+                alt={section.title}
+                loading="lazy"
+                className="w-full flex-1 object-cover"
+                onError={() => {
+                  onImgError(section.filename);
+                }}
+              />
+              {/* Image caption */}
+              <div className="px-3 py-2 bg-muted/30 border-t space-y-0.5">
+                <p className="text-[11px] font-semibold text-foreground/80">{section.title}</p>
+                <p className="text-[10px] text-muted-foreground">{meta?.dataset}</p>
+                {captureDate && <p className="text-[10px] text-muted-foreground">Captured {captureDate}</p>}
+                {meta?.purpose && <p className="text-[10px] text-muted-foreground/70 italic">{meta.purpose}</p>}
+                {meta?.colorScale && <p className="text-[10px] text-primary/60 font-medium border-t border-muted/50 pt-0.5 mt-0.5">↗ {meta.colorScale}</p>}
+              </div>
+            </>
           )}
         </div>
 
@@ -495,39 +519,32 @@ export default function MRVReport() {
           </div>
         </div>
 
-        {/* ── MRV Workflow status ── */}
-        <Card className="bg-muted/20">
-          <CardContent className="py-3 px-4">
-            <MRVWorkflow project={projectData} compact />
-          </CardContent>
-        </Card>
-
-        {/* ── Validated KPI Summary ── */}
+        {/* ── Ecological KPI Summary ── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             {
               label: 'Monitored Area',
               value: area != null ? `${Number(area).toFixed(1)} ha` : '—',
-              sub: 'Verified boundary',
+              sub: 'Verified project boundary',
               color: 'text-blue-600',
             },
             {
-              label: 'NDVI (Mean)',
-              value: ndviMeanVal != null ? ndviMeanVal.toFixed(3) : (score.currentNdvi != null ? score.currentNdvi.toFixed(4) : '—'),
-              sub: ndviMeanVal != null ? (ndviMeanVal >= 0.5 ? 'Dense vegetation' : ndviMeanVal >= 0.3 ? 'Moderate cover' : 'Sparse cover') : 'Vegetation index',
+              label: 'Vegetation Health',
+              value: ndviMeanVal != null ? ndviMeanVal.toFixed(3) : '—',
+              sub: ndviMeanVal != null ? (ndviMeanVal >= 0.5 ? 'Dense canopy' : ndviMeanVal >= 0.3 ? 'Moderate cover' : 'Sparse cover') : 'NDVI index',
               color: ndviMeanVal != null ? (ndviMeanVal >= 0.5 ? 'text-emerald-600' : ndviMeanVal >= 0.3 ? 'text-amber-600' : 'text-red-600') : 'text-muted-foreground',
             },
             {
-              label: validationScore != null ? 'Validation Score' : 'NDVI Delta',
-              value: validationScore != null ? `${validationScore.toFixed(0)}/100` : (score.ndviDeltaPct != null ? `${score.ndviDeltaPct > 0 ? '+' : ''}${score.ndviDeltaPct.toFixed(1)}%` : '—'),
-              sub: validationScore != null ? (validation?.status === 'pass' ? 'Evidence pass' : 'Evidence warn') : 'Baseline change',
-              color: validationScore != null ? (validationScore >= 80 ? 'text-emerald-600' : 'text-amber-600') : (score.ndviDeltaPct >= 0 ? 'text-emerald-600' : 'text-red-600'),
+              label: 'Ecological Risk',
+              value: riskScore != null ? `${riskScore.toFixed(0)}/100` : '—',
+              sub: riskScore != null ? humanize(riskUrgency ?? (riskScore >= 70 ? 'urgent' : riskScore >= 40 ? 'elevated' : 'routine')) : 'Not assessed',
+              color: riskScore != null ? (riskScore >= 70 ? 'text-red-600' : riskScore >= 40 ? 'text-amber-600' : 'text-emerald-600') : 'text-muted-foreground',
             },
             {
-              label: riskScore != null ? 'Ecological Risk' : 'Ecosystem Status',
-              value: riskScore != null ? `${riskScore.toFixed(0)}/100` : (score.redFlag ? 'Flagged' : 'Healthy'),
-              sub: riskScore != null ? humanize(riskUrgency ?? '—') : 'Overall health',
-              color: riskScore != null ? (riskScore >= 70 ? 'text-red-600' : riskScore >= 40 ? 'text-amber-600' : 'text-emerald-600') : (score.redFlag ? 'text-red-600' : 'text-emerald-600'),
+              label: 'Vegetation Trend',
+              value: humanize(trendDir ?? '—'),
+              sub: trendStrength != null ? `${Number(trendStrength) > 0 ? '+' : ''}${Number(trendStrength).toFixed(4)} NDVI/yr` : 'Historical trajectory',
+              color: trendDir === 'improving' ? 'text-emerald-600' : trendDir === 'declining' ? 'text-red-600' : 'text-amber-600',
             },
           ].map(({ label, value, sub, color }) => (
             <Card key={label} className="bg-card/60 backdrop-blur-sm">
@@ -564,6 +581,7 @@ export default function MRVReport() {
                   failedImgs={failedImgs}
                   onImgError={onImgError}
                   flip={idx % 2 === 1}
+                  captureDate={fmtDate(evidenceRuns?.runs?.[0]?.completedAt)}
                 />
               );
             })}

@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0",
+  "methodology_version": "observation-rules-v1.0",
+  "run_id": "20260602T063931-493d204e",
+  "project_id": "2bcb599a-bc00-4293-9d9e-976a8e5dee94",
+  "generated_at": "2026-06-02T06:42:18.503Z",
+  "observations": [
+    {
+      "id": "obs-001",
+      "category": "vegetation",
+      "severity": "high",
+      "metric": "vegetation.ndvi_mean",
+      "value": -0.0308,
+      "threshold": "< 0.30",
+      "status": "vegetation_degradation",
+      "finding": "NDVI_BELOW_VEGETATION_HEALTH_THRESHOLD",
+      "recommendation": "PRIORITIZE_FIELD_VERIFICATION_AND_REVEGETATION_PLANNING",
+      "confidence": 90
+    },
+    {
+      "id": "obs-002",
+      "category": "vegetation",
+      "severity": "low",
+      "metric": "vegetation.ndmi_mean",
+      "value": 0.2784,
+      "threshold": ">= 0.00",
+      "status": "moisture_condition_stable",
+      "finding": "NDMI_INDICATES_ACCEPTABLE_MOISTURE_CONDITION",
+      "recommendation": "MAINTAIN_CURRENT_MOISTURE_MONITORING",
+      "confidence": 86
+    },
+    {
+      "id": "obs-003",
+      "category": "vegetation",
+      "severity": "low",
+      "metric": "vegetation.bsi_mean",
+      "value": -0.0991,
+      "threshold": "<= 0.20",
+      "status": "bare_soil_signal_low",
+      "finding": "BSI_DOES_NOT_INDICATE_ELEVATED_BARE_SOIL_CONDITION",
+      "recommendation": "CONTINUE_STANDARD_SOIL_SURFACE_MONITORING",
+      "confidence": 84
+    },
+    {
+      "id": "obs-004",
+      "category": "land_use",
+      "severity": "moderate",
+      "metric": "lulc.vegetation_pct",
+      "value": 19.84,
+      "threshold": "< 30%",
+      "status": "low_vegetation_cover",
+      "finding": "LULC_INDICATES_LOW_VEGETATION_COVER",
+      "recommendation": "REVIEW_RESTORATION_PLANTING_AND_PROTECTION_ZONES",
+      "confidence": 80
+    },
+    {
+      "id": "obs-005",
+      "category": "historical_change",
+      "severity": "moderate",
+      "metric": "historical.trend_direction",
+      "value": "stable",
+      "threshold": "declining trend",
+      "status": "historical_stable",
+      "finding": "HISTORICAL_NDVI_TREND_DOES_NOT_INDICATE_DECLINE",
+      "recommendation": "MAINTAIN_TREND_MONITORING",
+      "confidence": 84
+    },
+    {
+      "id": "obs-006",
+      "category": "hydrology",
+      "severity": "low",
+      "metric": "hydrology.runoff_risk",
+      "value": "low",
+      "threshold": "high runoff risk",
+      "status": "runoff_risk_low",
+      "finding": "HYDROLOGY_RUNOFF_RISK_NOT_HIGH",
+      "recommendation": "CONTINUE_HYDROLOGY_MONITORING",
+      "confidence": 82
+    },
+    {
+      "id": "obs-007",
+      "category": "hydrology",
+      "severity": "low",
+      "metric": "hydrology.hydro_stress_score",
+      "value": 12.65,
+      "threshold": ">= 70 high stress",
+      "status": "hydro_stress_low",
+      "finding": "HYDROLOGICAL_STRESS_SCORE_REQUIRES_ROUTINE_TRACKING",
+      "recommendation": "TRACK_HYDROLOGICAL_STRESS_IN_NEXT_MONITORING_CYCLE",
+      "confidence": 82
+    },
+    {
+      "id": "obs-008",
+      "category": "restoration",
+      "severity": "low",
+      "metric": "restoration.suitability_score",
+      "value": 70.87,
+      "threshold": ">= 40",
+      "status": "restoration_priority_high",
+      "finding": "RESTORATION_SUITABILITY_SCORE_SUPPORTS_PRIORITIZATION",
+      "recommendation": "USE_PRIORITY_LEVEL_FOR_RESTORATION_PLANNING",
+      "confidence": 80
+    },
+    {
+      "id": "obs-009",
+      "category": "risk",
+      "severity": "moderate",
+      "metric": "risk.overall_risk_score",
+      "value": 42.18,
+      "threshold": ">= 70 high risk",
+      "status": "moderate_ecological_risk",
+      "finding": "OVERALL_ECOLOGICAL_RISK_IS_NOT_HIGH",
+      "recommendation": "FOLLOW_ASSIGNED_MONITORING_PRIORITY",
+      "confidence": 90
+    }
+  ]
+}

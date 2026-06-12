@@ -36,7 +36,7 @@ export const projects = pgTable(
     description: text("description").notNull(),
     location: text("location").notNull(),
     area: real("area").notNull(), // in hectares
-    ecosystemType: text("ecosystem_type").notNull(), // 'Mangrove' | 'Seagrass' | 'Salt Marsh' | 'Coastal' | 'Other'
+    ecosystemType: text("ecosystem_type").notNull(), // see ECOSYSTEM_TYPES in this file
     plantationType: text("plantation_type"), // Type of plantation for contributors
     annualCO2: real("annual_co2").notNull(), // calculated annual sequestration in tons
     lifetimeCO2: real("lifetime_co2").notNull(), // calculated 20-year total in tons
@@ -59,8 +59,10 @@ export const projects = pgTable(
     country: text("country"),
     adminRegion: text("admin_region"),
     timezone: text("timezone"),
-    monitoringFrequency: text("monitoring_frequency"), // biweekly | monthly | quarterly
+    monitoringFrequency: text("monitoring_frequency"), // weekly | biweekly | monthly | quarterly | yearly
     nextMonitoringDue: timestamp("next_monitoring_due"),
+    lastMonitoringDate: timestamp("last_monitoring_date"), // OPS-1: last completed monitoring run
+    monitoringEnabled: boolean("monitoring_enabled").default(true), // OPS-1: recurring schedule on/off
     baselineCompletedAt: timestamp("baseline_completed_at"),
     registryId: varchar("registry_id", { length: 64 }),
     archivedAt: timestamp("archived_at"),
@@ -95,6 +97,8 @@ export const insertProjectSchema = createInsertSchema(projects).omit({
   timezone: true,
   monitoringFrequency: true,
   nextMonitoringDue: true,
+  lastMonitoringDate: true,
+  monitoringEnabled: true,
   baselineCompletedAt: true,
   registryId: true,
   archivedAt: true,
@@ -137,13 +141,31 @@ export const signupSchema = z.object({
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
+// ─── Canonical ecosystem type list ─────────────────────────────────────────────
+// Single source of truth used by frontend form, backend Zod validators, and carbon calc.
+export const ECOSYSTEM_TYPES = [
+  'Mangrove Forest',
+  'Seagrass Meadow',
+  'Salt Marsh',
+  'Coastal Wetland',
+  'Freshwater Wetland',
+  'Lake Restoration',
+  'River Restoration',
+  'Forest Restoration',
+  'Agricultural Regeneration',
+  'Mixed Ecosystem',
+  'Other / Unknown',
+] as const;
+
+export type EcosystemType = typeof ECOSYSTEM_TYPES[number];
+
 // Project submission schema with validation
 export const projectSubmissionSchema = insertProjectSchema.extend({
   name: z.string().min(3, "Project name must be at least 3 characters"),
   description: z.string().min(10, "Description must be at least 10 characters"),
   location: z.string().min(2, "Location is required"),
   area: z.number().positive("Area must be positive"),
-  ecosystemType: z.enum(['Mangrove', 'Seagrass', 'Salt Marsh', 'Coastal', 'Other']),
+  ecosystemType: z.enum(ECOSYSTEM_TYPES),
 });
 
 // Task 2.1: Standardized rejection reason codes
@@ -231,6 +253,15 @@ export const AUDIT_ACTION_TYPES = {
   // Administration
   VERIFIER_ASSIGNED: "VERIFIER_ASSIGNED",
   ROLE_CHANGED: "ROLE_CHANGED",
+
+  // Review threads & clarifications (OPS-2)
+  REVIEW_COMMENT_ADDED: "REVIEW_COMMENT_ADDED",
+  REVIEW_CLARIFICATION_REQUESTED: "REVIEW_CLARIFICATION_REQUESTED",
+  REVIEW_CLARIFICATION_RESPONDED: "REVIEW_CLARIFICATION_RESPONDED",
+  REVIEW_CLARIFICATION_RESOLVED: "REVIEW_CLARIFICATION_RESOLVED",
+  REVIEW_CLARIFICATION_REOPENED: "REVIEW_CLARIFICATION_REOPENED",
+  REVIEW_CLARIFICATION_ACKNOWLEDGED: "REVIEW_CLARIFICATION_ACKNOWLEDGED",
+  REVIEW_COMMENT_ARCHIVED: "REVIEW_COMMENT_ARCHIVED",
 } as const;
 
 export type AuditActionType = (typeof AUDIT_ACTION_TYPES)[keyof typeof AUDIT_ACTION_TYPES];
@@ -362,5 +393,76 @@ export const reportReviews = pgTable(
 );
 
 export type ReportReview = typeof reportReviews.$inferSelect;
+
+// ─── Review Threads & Clarifications (PHASE OPS-2) ───────────────────────────
+// Collaborative ecological verification: threaded discussions + clarification
+// requests permanently attached to a project. AUDIT-SAFE: rows are never
+// deleted — only resolved, archived, or superseded.
+export const reviewComments = pgTable(
+  "review_comments",
+  {
+    id: varchar("id").primaryKey(),
+    projectId: varchar("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    // Null = top-level comment / clarification; set = reply (e.g. a contributor response).
+    parentId: varchar("parent_id"),
+    authorId: varchar("author_id").notNull().references(() => users.id),
+    authorName: text("author_name").notNull(),
+    authorRole: text("author_role").notNull(), // contributor | verifier | admin
+    body: text("body").notNull(),
+    // comment | clarification | response | system
+    kind: text("kind").notNull().default("comment"),
+    // boundary | ecosystem | monitoring | evidence | document (clarifications only)
+    clarificationCategory: text("clarification_category"),
+    // open | responded | resolved (clarification lifecycle only; null otherwise)
+    status: text("status"),
+    // JSON array string: [{ name, url, size, mimetype }]
+    attachments: text("attachments"),
+    resolvedBy: varchar("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    // Audit-safe soft states — never a hard delete.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    supersededById: varchar("superseded_by_id"),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    projectIdIdx: index("idx_review_comments_project_id").on(table.projectId),
+    parentIdIdx: index("idx_review_comments_parent_id").on(table.parentId),
+    kindIdx: index("idx_review_comments_kind").on(table.kind),
+    statusIdx: index("idx_review_comments_status").on(table.status),
+  })
+);
+
+export type ReviewComment = typeof reviewComments.$inferSelect;
+
+export const CLARIFICATION_CATEGORIES = [
+  "boundary",
+  "ecosystem",
+  "monitoring",
+  "evidence",
+  "document",
+] as const;
+export type ClarificationCategory = (typeof CLARIFICATION_CATEGORIES)[number];
+
+export const CLARIFICATION_STATUSES = ["open", "responded", "resolved"] as const;
+export type ClarificationStatus = (typeof CLARIFICATION_STATUSES)[number];
+
+export const REVIEW_COMMENT_KINDS = ["comment", "clarification", "response", "system"] as const;
+export type ReviewCommentKind = (typeof REVIEW_COMMENT_KINDS)[number];
+
+export const reviewCommentSchema = z.object({
+  body: z.string().min(1, "Comment cannot be empty").max(5000),
+  parentId: z.string().optional(),
+});
+
+export const clarificationRequestSchema = z.object({
+  body: z.string().min(1, "Clarification detail is required").max(5000),
+  category: z.enum(CLARIFICATION_CATEGORIES),
+});
+
+export const clarificationResponseSchema = z.object({
+  body: z.string().min(1, "A response is required").max(5000),
+});
 
 export * from "./schema.foundation";

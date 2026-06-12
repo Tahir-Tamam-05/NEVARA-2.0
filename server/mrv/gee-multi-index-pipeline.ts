@@ -248,8 +248,14 @@ async function fetchAllIndicesWithFallback(
     console.warn(`${LOG} Prior-year GEE fetch failed:`, err instanceof Error ? err.message : err);
   }
 
-  const emptyResult = await getMultiIndexAnalysis(polygon, startDate, endDate);
-  return { indices: emptyResult, fallbackUsed: true, fallbackReason: "all_strategies_failed" };
+  // All strategies exhausted — return a safe null result rather than making a
+  // 4th GEE call that would also hang if the previous attempts timed out.
+  console.warn(`${LOG} All GEE fetch strategies failed for ${startDate}→${endDate}; using null fallback`);
+  const nullResult: Awaited<ReturnType<typeof getMultiIndexAnalysis>> = {
+    NDVI: null, EVI: null, SAVI: null, NDWI: null, NDMI: null, NBR: null, BSI: null,
+    cloudCoverPct: null, tileUrl: null, imageCount: 0, fallbackUsed: true, dataset: "mock",
+  };
+  return { indices: nullResult, fallbackUsed: true, fallbackReason: "all_strategies_failed" };
 }
 
 // ─── Core multi-index observation builder ─────────────────────────────────────

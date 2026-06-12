@@ -7,6 +7,7 @@ import { Link } from 'wouter';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
+import { safeErrorMsg } from '@/lib/safe-error';
 
 const GISLandMap = lazy(() => import('@/components/gis-land-map'));
 
@@ -45,14 +46,10 @@ export function MRVWorkflow({ project, className, compact = false, onStart }: MR
     queryKey: ['/api/mrv', project.id],
     queryFn: async () => {
       const res = await apiRequest('GET', `/api/mrv/${project.id}`);
-      const json = await res.json();
-      console.log(
-        `Frontend status: ${json.status} | progress: ${json.progress}% | step: ${json.step}`,
-        `| NDVI: ${json.ndvi} | tileUrl: ${!!json.ndviTileUrl}`
-      );
-      return json;
+      return res.json();
     },
     enabled: !!project.id,
+    throwOnError: false,
     refetchInterval: (query) => {
       const status = (query.state.data as any)?.status?.toUpperCase();
       if (status === 'COMPLETED' || status === 'FAILED' || status === 'CANCELLED') return false;
@@ -71,7 +68,7 @@ export function MRVWorkflow({ project, className, compact = false, onStart }: MR
       queryClient.invalidateQueries({ queryKey: ['/api/projects/my'] });
     },
     onError: (error: Error) => {
-      toast({ title: 'Cancel failed', description: error.message, variant: 'destructive' });
+      toast({ title: 'Cancel failed', description: safeErrorMsg(error, 'Could not cancel the analysis. Please try again.'), variant: 'destructive' });
     },
   });
 
@@ -87,7 +84,7 @@ export function MRVWorkflow({ project, className, compact = false, onStart }: MR
       if (onStart) onStart();
     },
     onError: (error: Error) => {
-      toast({ title: 'Failed to trigger MRV', description: error.message, variant: 'destructive' });
+      toast({ title: 'Failed to trigger MRV', description: safeErrorMsg(error, 'Could not start the satellite analysis. Please try again.'), variant: 'destructive' });
     },
   });
 
@@ -305,7 +302,7 @@ export function MRVWorkflow({ project, className, compact = false, onStart }: MR
   return (
     <div className={cn('bg-white border rounded-xl p-6 shadow-sm', className)}>
       <div className="flex items-center justify-between mb-6">
-        <h3 className="text-sm font-semibold text-slate-800 uppercase tracking-wider">MRV Processing Workflow</h3>
+        <h3 className="text-sm font-semibold text-slate-800 uppercase tracking-wider">Monitoring Workflow</h3>
         {isRunning && (
           <span className="text-xs font-mono bg-teal-50 text-teal-700 px-2 py-0.5 rounded-full border border-teal-200">
             {progress}% — {stepLabel}

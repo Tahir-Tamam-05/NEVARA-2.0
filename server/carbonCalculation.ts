@@ -8,12 +8,26 @@
  */
 
 // Sequestration rates (tons CO₂ per hectare per year)
+// Keys match ECOSYSTEM_TYPES in shared/schema.ts.
+// Legacy short-name aliases kept for backward compatibility with existing DB rows.
 const SEQUESTRATION_RATES: Record<string, number> = {
-  'Mangrove': 8.0,
-  'Seagrass': 5.5,
-  'Salt Marsh': 4.5,
-  'Coastal': 3.5,
-  'Other': 2.0,
+  // Current canonical names
+  'Mangrove Forest':        8.0,
+  'Seagrass Meadow':        5.5,
+  'Salt Marsh':             4.5,
+  'Coastal Wetland':        3.5,
+  'Freshwater Wetland':     3.0,
+  'Lake Restoration':       1.5,
+  'River Restoration':      2.0,
+  'Forest Restoration':     6.0,
+  'Agricultural Regeneration': 2.5,
+  'Mixed Ecosystem':        4.0,
+  'Other / Unknown':        2.0,
+  // Legacy aliases (pre-expansion short names stored in existing projects)
+  'Mangrove':               8.0,
+  'Seagrass':               5.5,
+  'Coastal':                3.5,
+  'Other':                  2.0,
 };
 
 // Regional adjustment factors
@@ -62,7 +76,7 @@ export function calculateCarbonSequestration(
   location: string
 ): { annualCO2: number; lifetimeCO2: number } {
   // Get sequestration rate (B)
-  const sequestrationRate = SEQUESTRATION_RATES[ecosystemType] || SEQUESTRATION_RATES['Other'];
+  const sequestrationRate = SEQUESTRATION_RATES[ecosystemType] ?? SEQUESTRATION_RATES['Other / Unknown'] ?? 2.0;
   
   // Get regional factor (C)
   const regionalFactor = getRegionalFactor(location);

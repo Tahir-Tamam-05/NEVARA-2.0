@@ -16,7 +16,6 @@ export interface IStorage {
   // Users
   getUser(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser & { role?: string }): Promise<User>;
   getAllUsers(): Promise<User[]>;
   getUsersByRole(role: string): Promise<User[]>;
@@ -131,10 +130,6 @@ export class MemStorage implements IStorage {
     return Array.from(this.users.values()).find((user) => user.email === email);
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find((user) => user.username === username);
-  }
-
   async createUser(insertUser: InsertUser & { role?: string }): Promise<User> {
     const id = randomUUID();
     // Hash password before storing
@@ -222,8 +217,10 @@ export class MemStorage implements IStorage {
       country: (insertProject as any).country ?? null,
       adminRegion: (insertProject as any).adminRegion ?? null,
       timezone: null,
-      monitoringFrequency: null,
+      monitoringFrequency: "quarterly",
       nextMonitoringDue: null,
+      lastMonitoringDate: null,
+      monitoringEnabled: true,
       baselineCompletedAt: null,
       registryId: null,
       archivedAt: null,
@@ -399,6 +396,8 @@ export class DbStorage implements IStorage {
       timezone: row.timezone ?? null,
       monitoringFrequency: row.monitoring_frequency ?? row.monitoringFrequency ?? null,
       nextMonitoringDue: this.asDate(row.next_monitoring_due ?? row.nextMonitoringDue),
+      lastMonitoringDate: this.asDate(row.last_monitoring_date ?? row.lastMonitoringDate),
+      monitoringEnabled: typeof (row.monitoring_enabled ?? row.monitoringEnabled) === "boolean" ? (row.monitoring_enabled ?? row.monitoringEnabled) : true,
       baselineCompletedAt: this.asDate(row.baseline_completed_at ?? row.baselineCompletedAt),
       registryId: row.registry_id ?? row.registryId ?? null,
       archivedAt: this.asDate(row.archived_at ?? row.archivedAt),
@@ -520,12 +519,6 @@ export class DbStorage implements IStorage {
 
   async getUserByEmail(email: string): Promise<User | undefined> {
     const [user] = await this.db.select().from(users).where(eq(users.email, email));
-    return user || undefined;
-  }
-
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    if (!username) return undefined;
-    const [user] = await this.db.select().from(users).where(eq(users.username, username));
     return user || undefined;
   }
 
@@ -707,7 +700,7 @@ export class DbStorage implements IStorage {
     const [record] = await this.db
       .insert(ndviMeasurements)
       .values({
-        id: Date.now(),
+        // id is SERIAL — let PostgreSQL generate it; never pass Date.now() (overflows INTEGER)
         projectId: data.projectId,
         ndviMean: data.ndviMean,
         ndviMin: data.ndviMin ?? null,

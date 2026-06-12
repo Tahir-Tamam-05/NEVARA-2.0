@@ -50,8 +50,11 @@ function buildComposite(region: any, startDate: string, endDate: string) {
       const scl = img.select('SCL');
       const mask = scl.neq(3).and(scl.neq(7)).and(scl.neq(8))
         .and(scl.neq(9)).and(scl.neq(10)).and(scl.neq(11));
+      // toFloat() ensures float32 — required so S2 and L8 share the same band type
+      // before ee.merge(), otherwise GEE throws "Mismatched type for band 'B2'".
       return img.updateMask(mask).divide(10000)
-        .select(['B2', 'B3', 'B4', 'B8', 'B8A', 'B11', 'B12']);
+        .select(['B2', 'B3', 'B4', 'B8', 'B8A', 'B11', 'B12'])
+        .toFloat();
     });
 
   // Landsat-8 fallback with cloud masking using QA_PIXEL
@@ -71,8 +74,14 @@ function buildComposite(region: any, startDate: string, endDate: string) {
           ['SR_B2', 'SR_B3', 'SR_B4', 'SR_B5', 'SR_B6', 'SR_B7'],
           ['B2',   'B3',    'B4',    'B8',    'B11',   'B12']
         );
-      // Synthesize B8A from B8 so schema matches Sentinel-2's 7-band layout
-      return scaled.addBands(scaled.select('B8').rename('B8A'));
+      // Synthesize B8A from B8, then reorder to match Sentinel-2's band order
+      // [B2,B3,B4,B8,B8A,B11,B12]. Without the explicit select(), addBands appends
+      // B8A at the end giving [B2,B3,B4,B8,B11,B12,B8A], which makes ee.merge() throw
+      // "Expected a homogeneous image collection — incompatible bands".
+      // toFloat() casts L8 int16 SR bands to float32 to match S2 — required for ee.merge()
+      return scaled.addBands(scaled.select('B8').rename('B8A'))
+        .select(['B2', 'B3', 'B4', 'B8', 'B8A', 'B11', 'B12'])
+        .toFloat();
     });
 
   return ee.ImageCollection(s2.merge(l8)).median().clip(region);
@@ -107,6 +116,14 @@ function computeAllIndices(composite: any) {
   ).rename('BSI');
 
   return composite.addBands([ndvi, evi, savi, ndwi, ndmi, nbr, bsi]);
+}
+
+const GEE_OP_TIMEOUT_MS = 90_000;
+
+function geeTimeout(ms: number): Promise<never> {
+  return new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error(`GEE operation timed out after ${ms}ms`)), ms)
+  );
 }
 
 /**
@@ -188,31 +205,36 @@ export const getMultiIndexAnalysis = async (
   if (!geeInitialized) return mockResult('not_initialized');
 
   try {
+    const geeCallStart = Date.now();
+    console.log(`[MRV_TRACE] GEE JS bridge calling .evaluate() for ${startDate}→${endDate} (timeout=${GEE_OP_TIMEOUT_MS / 1000}s)`);
     const region = ee.Geometry.Polygon(polygon).simplify(100);
     const composite = buildComposite(region, startDate, endDate);
     const indexImage = computeAllIndices(composite);
 
-    // Run index reduction and tile URL generation in parallel
-    const [indexValues, tileUrl] = await Promise.all([
-      reduceAllIndices(indexImage, region),
-      new Promise<string | null>((resolve) => {
-        try {
-          indexImage.select('NDVI').getMap(NDVI_VIS, (mapObj: any, err: any) => {
-            if (err || !mapObj) {
-              console.warn('[MRV] [GEE] Tile map generation failed:', err);
-              resolve(null);
-            } else {
-              resolve(`https://earthengine.googleapis.com/v1alpha/${mapObj.mapid}/tiles/{z}/{x}/{y}`);
-            }
-          });
-        } catch (e) {
-          console.warn('[MRV] [GEE] getMap threw:', e);
-          resolve(null);
-        }
-      }),
+    const tileUrlPromise = new Promise<string | null>((resolve) => {
+      try {
+        indexImage.select('NDVI').getMap(NDVI_VIS, (mapObj: any, err: any) => {
+          if (err || !mapObj) {
+            console.warn('[MRV] [GEE] Tile map generation failed:', err);
+            resolve(null);
+          } else {
+            resolve(`https://earthengine.googleapis.com/v1alpha/${mapObj.mapid}/tiles/{z}/{x}/{y}`);
+          }
+        });
+      } catch (e) {
+        console.warn('[MRV] [GEE] getMap threw:', e);
+        resolve(null);
+      }
+    });
+
+    // Race GEE operations against a hard timeout — .evaluate() callbacks can hang
+    // indefinitely if the GEE server is slow or the auth token has expired.
+    const [indexValues, tileUrl] = await Promise.race([
+      Promise.all([reduceAllIndices(indexImage, region), tileUrlPromise]),
+      geeTimeout(GEE_OP_TIMEOUT_MS),
     ]);
 
-    console.log(`[MRV] [GEE] Multi-index result for ${startDate}→${endDate}:`, indexValues);
+    console.log(`[MRV_TRACE] GEE .evaluate() completed in ${Date.now() - geeCallStart}ms for ${startDate}→${endDate}`, indexValues);
 
     return {
       NDVI: indexValues.NDVI, EVI:  indexValues.EVI,

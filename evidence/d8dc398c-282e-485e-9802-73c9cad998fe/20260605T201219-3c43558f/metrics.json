@@ -1,0 +1,136 @@
+{
+  "schema_version": "1.5",
+  "run_id": "20260605T201219-3c43558f",
+  "project_id": "d8dc398c-282e-485e-9802-73c9cad998fe",
+  "generated_at": "2026-06-05T20:13:26.673Z",
+  "boundary": {
+    "area_ha": 1.8945,
+    "area_sqm": 18945,
+    "perimeter_km": 0.583,
+    "centroid_lat": 14.0774675,
+    "centroid_lng": 76.098336
+  },
+  "vegetation": {
+    "ndvi_mean": 0.4403,
+    "ndvi_min": 0.3803,
+    "ndvi_max": 0.5003,
+    "evi_mean": 0.3743,
+    "savi_mean": 0.3963,
+    "ndwi_mean": -0.3881,
+    "ndmi_mean": 0.2862,
+    "nbr_mean": 0.3875,
+    "bsi_mean": -0.0202
+  },
+  "trust": {
+    "trust_score": 60,
+    "confidence": "LOW",
+    "ecosystem_health_index": 59.9,
+    "ndvi_delta_pct": 0,
+    "baseline_ndvi": 0.4403
+  },
+  "monitoring": {
+    "cycle_type": "baseline",
+    "cycle_id": "32508e25-d147-4063-9a29-f5fe6d3e5101",
+    "triggered_by": "user:0f97ad95-b5b9-4df9-aeb1-f28d352536fc",
+    "start_date": "2026-04-21",
+    "end_date": "2026-06-05",
+    "satellite_source": "Sentinel-2 SR Harmonized",
+    "cloud_cover_pct": 30,
+    "fallback_used": true,
+    "observation_count": 7
+  },
+  "thermal": {
+    "lst_mean": null,
+    "lst_min": 39.35,
+    "lst_max": 41.82,
+    "dataset": "LANDSAT/LC08+LC09/C02/T1_L2",
+    "acquisition_date": "2026-05-18"
+  },
+  "lulc": {
+    "vegetation_pct": 100,
+    "water_pct": 0,
+    "barren_pct": 0,
+    "builtup_pct": 0,
+    "other_pct": 0,
+    "dataset": "GOOGLE/DYNAMICWORLD/V1"
+  },
+  "historical": {
+    "baseline_year": 2020,
+    "current_year": 2026,
+    "trend_direction": "improving",
+    "trend_strength": 0.0253,
+    "yearly_metrics": [
+      {
+        "year": 2020,
+        "ndvi_mean": 0.3972,
+        "delta": null
+      },
+      {
+        "year": 2021,
+        "ndvi_mean": 0.3974,
+        "delta": 0.0002
+      },
+      {
+        "year": 2022,
+        "ndvi_mean": 0.3877,
+        "delta": -0.0097
+      },
+      {
+        "year": 2023,
+        "ndvi_mean": 0.4677,
+        "delta": 0.08
+      },
+      {
+        "year": 2024,
+        "ndvi_mean": 0.4587,
+        "delta": -0.009
+      },
+      {
+        "year": 2025,
+        "ndvi_mean": 0.4827,
+        "delta": 0.024
+      },
+      {
+        "year": 2026,
+        "ndvi_mean": 0.5525,
+        "delta": 0.0698
+      }
+    ],
+    "dataset": "COPERNICUS/S2_SR_HARMONIZED"
+  },
+  "hydrology": {
+    "mean_elevation": null,
+    "min_elevation": 646,
+    "max_elevation": 652,
+    "mean_slope": null,
+    "slope_class": "gentle",
+    "runoff_risk": "low",
+    "water_retention_score": 87.7,
+    "hydro_stress_score": 12.3,
+    "dataset": "USGS/SRTMGL1_003",
+    "methodology_version": "dem-hydrology-v1.0"
+  },
+  "restoration": {
+    "suitability_score": 63.81,
+    "vegetation_condition": 84.31,
+    "moisture_condition": 48.34,
+    "soil_condition": 58.87,
+    "slope_condition": 50,
+    "priority_level": "medium",
+    "methodology_version": "restoration-suitability-v2.0"
+  },
+  "risk": {
+    "overall_risk_score": 28.83,
+    "vegetation_risk": 35.32,
+    "moisture_risk": 38.9,
+    "thermal_risk": 50,
+    "soil_risk": 19.36,
+    "hydrology_risk": 12.3,
+    "trend_risk": 7.05,
+    "restoration_priority": "low",
+    "intervention_urgency": "routine",
+    "monitoring_priority": "standard",
+    "confidence_score": 95,
+    "methodology_version": "ecological-risk-v1.0"
+  }
+}

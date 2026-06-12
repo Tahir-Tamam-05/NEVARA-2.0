@@ -8,6 +8,7 @@ import { monitoringCycleRepository } from "./monitoring-cycle-repository";
 import { observationProcessingService } from "./observation-processing-service";
 import type { AnalysisJobPayload, MonitoringState, MonitoringTransition, MonitoringCycleType } from "./types";
 import { storage } from "../storage";
+import { computeNextMonitoringDate } from "../scheduler/monitoring-schedule-service";
 import { invalidateProjectCache } from "../observability/intelligence-cache";
 import { reportGeneratorService, type FoundationReportType } from "../reports/report-generator";
 import { evidenceService, generateRunId } from "../evidence/evidenceService";
@@ -17,7 +18,8 @@ import { runHistoricalWorkflow } from "../gee/workflow-05-historical";
 import { runDemHydrologyWorkflow } from "../gee/workflow-04-dem-hydro";
 import { runRestorationWorkflow } from "../gee/workflow-03-restoration";
 import { runRiskEngine } from "../intelligence/workflow-risk-engine";
-import { exportAllImages } from "../evidence/imageExportService";
+import { exportEvidenceImages } from "../evidence/evidence-image-orchestrator";
+import { insightService } from "../intelligence/insight-service";
 import type { LSTResult } from "../gee/workflow-02-lst";
 import type { LULCResult } from "../gee/workflow-06-lulc";
 import type { HistoricalResult } from "../gee/workflow-05-historical";
@@ -25,6 +27,7 @@ import type { HydrologyResult } from "../gee/workflow-04-dem-hydro";
 import type { RestorationResult } from "../gee/workflow-03-restoration";
 import type { RiskEngineResult } from "../intelligence/workflow-risk-engine";
 import type { AssetRecord } from "../evidence/evidenceTypes";
+import { oplog, newCorrelationId } from "../observability/operational-logger";
 
 const DEFAULT_RETRY_LIMIT = 3;
 const LOG_PREFIX = "[MRV] [ORCHESTRATOR]";
@@ -189,7 +192,17 @@ export class MonitoringOrchestratorService {
   }
 
   private async processAnalysisJob(payload: AnalysisJobPayload): Promise<void> {
-    console.log(`[MRV] [ORCHESTRATOR] [Workflow Started] Job ${payload.jobId} for project ${payload.projectId}`);
+    const correlationId = newCorrelationId("mrv");
+    const log = oplog({
+      operationName: "mrv_job",
+      correlationId,
+      projectId: payload.projectId,
+      runId: payload.runId ?? null,
+      jobId: payload.jobId,
+      triggeredBy: payload.triggeredBy,
+    });
+    log.info("job.started", { cycleType: payload.cycleType, retryCount: payload.retryCount ?? 0 });
+    console.log(`[MRV] [ORCHESTRATOR] [Workflow Started] Job ${payload.jobId} for project ${payload.projectId} cid=${correlationId}`);
     const retryCount = payload.retryCount ?? 0;
     mrvEventBus.publish({ type: "job.started", payload });
     this.setProgress(payload.projectId, 20, "collecting imagery", "RUNNING");
@@ -217,10 +230,12 @@ export class MonitoringOrchestratorService {
         await monitoringCycleRepository.updateCycleStatus(payload.cycleId, "analyzing");
       }
 
-      console.log(`[MRV] [ORCHESTRATOR] [GEE] Starting multi-index pipeline for project ${payload.projectId}`);
+      console.log(`[MRV_TRACE] GEE pipeline ENTER — project=${payload.projectId} jobId=${payload.jobId} cycleType=${payload.cycleType}`);
+      const geeStartedAt = Date.now();
       const geeResult = payload.cycleType === "scheduled"
         ? await geeIntegrationService.runScheduledMonitoringAnalysis(payload)
         : await geeIntegrationService.runBaselineAnalysis(payload);
+      console.log(`[MRV_TRACE] GEE pipeline EXIT — project=${payload.projectId} duration=${Date.now() - geeStartedAt}ms observations=${geeResult.observations.length} mrvServiceUsed=false fallback=${geeResult.hooks.fallbackUsed}`);
 
       console.log(`[MRV] [ANALYSIS] Computing deltas and EHI for project ${payload.projectId}`);
       this.setProgress(payload.projectId, 80, "persisting observations", "RUNNING");
@@ -285,11 +300,25 @@ export class MonitoringOrchestratorService {
       await monitoringCycleRepository.updateCycleStatus(payload.cycleId, "analysis_complete");
       await storage.updateProjectMrvStatus(payload.projectId, "COMPLETED");
 
+      // OPS-1: stamp completion + roll the recurring schedule forward (additive).
+      try {
+        const completedProject = await storage.getProject(payload.projectId);
+        const now = new Date();
+        await storage.updateProject(payload.projectId, {
+          lastMonitoringDate: now,
+          nextMonitoringDue: computeNextMonitoringDate(now, completedProject?.monitoringFrequency),
+        });
+      } catch {
+        // Schedule roll-forward must never fail an MRV run.
+      }
+
       // ── Evidence package (fire-and-forget, never fails MRV) ─────────────────
       if (payload.runId) {
         const runId = payload.runId;
         const jobStartedAt = new Date(Date.now() - 5000);
         void (async () => {
+          const evLog = oplog({ operationName: "evidence_package", correlationId, projectId: payload.projectId, runId });
+          evLog.info("evidence.started");
           try {
             await storage.updateAnalysisRun(runId, { status: "running" });
 
@@ -357,13 +386,16 @@ export class MonitoringOrchestratorService {
               console.warn(`${LOG_PREFIX} [Risk] failed (non-blocking):`, err instanceof Error ? err.message : err);
             }
 
-            // Step 7 — PNG image exports (isolated, never fails MRV)
+            // Step 7 — PNG image exports: REAL GEE satellite imagery first,
+            // procedural fallback per-asset (isolated, never fails MRV).
             let imageAssets: AssetRecord[] = [];
             try {
               const ndviMean = geeResult.observations.find((o) => o.observationType === "ndvi")?.valueMean ?? null;
               const ndwiMean = geeResult.observations.find((o) => o.observationType === "ndwi")?.valueMean ?? null;
-              imageAssets = await exportAllImages(evidenceDir, {
+              const imageResult = await exportEvidenceImages(evidenceDir, {
                 polygon: payload.polygon,
+                startDate: payload.startDate,
+                endDate: payload.endDate,
                 ndvi_mean: ndviMean,
                 ndwi_mean: ndwiMean,
                 lst_mean: lstResult?.lst_mean ?? null,
@@ -372,8 +404,11 @@ export class MonitoringOrchestratorService {
                 hydrologyResult,
                 restorationResult,
                 riskResult,
+                projectName: project?.name ?? null,
+                ecosystemType: project?.ecosystemType ?? null,
               });
-              console.log(`${LOG_PREFIX} Exported ${imageAssets.length} PNG asset(s): ${imageAssets.map((a) => a.filename).join(", ")}`);
+              imageAssets = imageResult.assets;
+              console.log(`${LOG_PREFIX} Exported ${imageAssets.length} PNG asset(s) (${imageResult.realCount} real GEE, ${imageResult.proceduralCount} procedural): ${imageAssets.map((a) => a.filename).join(", ")}`);
             } catch (err) {
               console.warn(`${LOG_PREFIX} PNG export failed (non-blocking):`, err instanceof Error ? err.message : err);
             }
@@ -410,9 +445,19 @@ export class MonitoringOrchestratorService {
               completedAt: new Date(),
               evidencePath: evidenceDir,
             });
-            console.log(`${LOG_PREFIX} Evidence package saved: ${evidenceDir}`);
+            evLog.done("evidence.saved", { evidenceDir });
+
+            // Step 10 — Grounded ecological insights (isolated, never fails MRV).
+            try {
+              const insLog = oplog({ operationName: "insight_generation", correlationId, projectId: payload.projectId, runId });
+              insLog.info("insights.started");
+              const insights = await insightService.generateAndSave(payload.projectId, runId);
+              insLog.done("insights.generated", { insight_count: insights.insight_count, rule_version: insights.rule_version });
+            } catch (err) {
+              console.warn(`${LOG_PREFIX} Insight generation failed (non-blocking):`, err instanceof Error ? err.message : err);
+            }
           } catch (err) {
-            console.warn(`${LOG_PREFIX} Evidence package build failed (non-blocking):`, err instanceof Error ? err.message : err);
+            evLog.error("evidence.failed", err);
             try {
               await storage.updateAnalysisRun(runId, { status: "failed", completedAt: new Date() });
             } catch { /* ignore */ }
@@ -455,6 +500,7 @@ export class MonitoringOrchestratorService {
       });
 
       this.setProgress(payload.projectId, 100, "complete", "COMPLETED");
+      log.done("job.completed", { observations: geeResult.observations.length });
       invalidateProjectCache(payload.projectId);
       mrvEventBus.publish({ type: "job.completed", payload: { projectId: payload.projectId, result: geeResult } });
       await geeIntegrationService.notifyExternalLifecycle("analysis.completed", {
@@ -463,6 +509,7 @@ export class MonitoringOrchestratorService {
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "analysis failed";
+      log.error("job.failed", error, { willRetry: (payload.retryCount ?? 0) + 1 < DEFAULT_RETRY_LIMIT });
       const nextRetryCount = retryCount + 1;
       mrvEventBus.publish({
         type: "job.failed",

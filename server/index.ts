@@ -157,7 +157,9 @@ app.use((req, res, next) => {
 // ─── CORS ──────────────────────────────────────────────────────────────
 // In production set CORS_ORIGINS to a comma-separated list of allowed origins.
 // Falls back to wildcard only in development.
-app.set("trust proxy", true);
+// Trust only the first proxy hop (load balancer/nginx). "true" trusts all proxies
+// which allows IP spoofing; 1 trusts only the immediate upstream proxy.
+app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
 app.use((req, res, next) => {
   const allowedOrigins = process.env.CORS_ORIGINS
     ? process.env.CORS_ORIGINS.split(",").map((o) => o.trim())

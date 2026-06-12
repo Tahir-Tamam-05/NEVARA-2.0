@@ -5,7 +5,12 @@ import bcrypt from "bcryptjs";
 import multer from "multer";
 import { storage } from "./storage";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
-import { loginSchema, signupSchema, projectReviewSchema, AUDIT_ACTION_TYPES, type Project } from "@shared/schema";
+import { loginSchema, signupSchema, projectReviewSchema, AUDIT_ACTION_TYPES, ECOSYSTEM_TYPES, reviewCommentSchema, clarificationRequestSchema, clarificationResponseSchema, type Project } from "@shared/schema";
+import { reviewService, type Attachment } from "./reviews/review-service";
+import { reviewRepository } from "./reviews/review-repository";
+import { insightService } from "./intelligence/insight-service";
+import { portfolioIntelligenceService } from "./intelligence/portfolio-intelligence-service";
+import { portfolioReportBuilder } from "./reports/portfolio-report-builder";
 import { generateToken, requireAuth, requireRole, type AuthRequest } from "./auth";
 import {
   computeTransactionId,
@@ -37,6 +42,17 @@ import { reportReviewService } from "./reports/report-review-service";
 import { reportReleaseService } from "./reports/report-release-service";
 import { organizationReleaseService } from "./reports/organization-release-service";
 import { evidenceExportService } from "./gee/evidence-export-service";
+import { emailService } from "./notifications/email-service";
+import {
+  deriveScheduleSnapshots,
+  buildCalendarEvents,
+  buildMonitoringQueue,
+  buildMonitoringSummary,
+  selectDueForExecution,
+  normalizeFrequency,
+  computeNextMonitoringDate,
+  MONITORING_FREQUENCIES,
+} from "./scheduler/monitoring-schedule-service";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 
@@ -157,7 +173,7 @@ const contributorSubmissionSchema = z.object({
   location: z.string().optional(),
   landBoundary: z.string().min(1, "Polygon boundary is required"),
   monitoringFrequency: z.enum(["biweekly", "monthly", "quarterly"]).optional(),
-  ecosystemType: z.enum(["Mangrove", "Seagrass", "Salt Marsh", "Coastal", "Other"]).optional(),
+  ecosystemType: z.enum(ECOSYSTEM_TYPES).optional(),
   area: z.coerce.number().positive().optional(),
 });
 
@@ -449,8 +465,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       const body = req.body ?? {};
+
+      // ── DIAGNOSTIC BLOCK (temporary) ─────────────────────────────────────────
+      const rawPayload = {
+        name: body.name,
+        description_length: typeof body.description === "string" ? body.description.length : body.description,
+        restorationObjective_length: typeof body.restorationObjective === "string" ? body.restorationObjective.length : body.restorationObjective,
+        organizationName: body.organizationName,
+        restorationNotes_length: typeof body.restorationNotes === "string" ? body.restorationNotes.length : null,
+        location: body.location,
+        ecosystemType: body.ecosystemType,
+        monitoringFrequency: body.monitoringFrequency,
+        area: body.area,
+        landBoundary_type: typeof body.landBoundary,
+        landBoundary_length: typeof body.landBoundary === "string" ? body.landBoundary.length : null,
+        landBoundary_preview: typeof body.landBoundary === "string" ? body.landBoundary.slice(0, 120) : String(body.landBoundary).slice(0, 120),
+        allBodyKeys: Object.keys(body),
+      };
+      console.error("PROJECT_SUBMISSION_DEBUG", {
+        userId: req.user.id,
+        requestBody: rawPayload,
+        payload: null,
+        validationErrors: null,
+      });
+      // ─────────────────────────────────────────────────────────────────────────
+
       const validationStartedAt = Date.now();
-      const parsedSubmission = contributorSubmissionSchema.parse({
+
+      // Validate per-field via safeParse so we can log the exact failing field
+      const zodInput = {
         name: body.name,
         description: body.description,
         restorationObjective: body.restorationObjective ?? body.description,
@@ -461,6 +504,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
         monitoringFrequency: body.monitoringFrequency,
         ecosystemType: body.ecosystemType,
         area: body.area,
+      };
+      const zodResult = contributorSubmissionSchema.safeParse(zodInput);
+      if (!zodResult.success) {
+        const validationErrors = zodResult.error.errors.map((e) => ({
+          field: e.path.join(".") || "(root)",
+          message: e.message,
+          code: e.code,
+          received: (e as any).received,
+          expected: (e as any).expected ?? (e as any).options,
+        }));
+        console.error("PROJECT_SUBMISSION_DEBUG", {
+          userId: req.user.id,
+          requestBody: rawPayload,
+          payload: null,
+          validationErrors,
+        });
+        throw zodResult.error;
+      }
+      const parsedSubmission = zodResult.data;
+      console.error("PROJECT_SUBMISSION_DEBUG", {
+        userId: req.user.id,
+        requestBody: rawPayload,
+        payload: {
+          name: parsedSubmission.name,
+          ecosystemType: parsedSubmission.ecosystemType,
+          monitoringFrequency: parsedSubmission.monitoringFrequency,
+          landBoundary_isString: typeof parsedSubmission.landBoundary === "string",
+          landBoundary_length: parsedSubmission.landBoundary.length,
+          restorationObjective_length: parsedSubmission.restorationObjective.length,
+          description_length: parsedSubmission.description.length,
+        },
+        validationErrors: null,
       });
       console.log("[ProjectSubmit] validation passed", {
         userId: req.user.id,
@@ -605,6 +680,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
           console.warn("⚠️  Object storage not configured. Proof document will not be saved. To enable file uploads, set up object storage and configure PRIVATE_OBJECT_DIR environment variable.");
           // Leave proofFileUrl as null (already set in projectData initialization)
         }
+      }
+
+      // Verify the authenticated user actually exists in the database.
+      // A valid JWT can reference a UUID from a previous MemStorage session that was
+      // never written to PostgreSQL — the FK on projects.user_id fires in that case.
+      const existingUser = await storage.getUser(req.user.id);
+      if (!existingUser) {
+        console.warn("[ProjectSubmit] JWT user not found in storage — stale session", {
+          userId: req.user.id,
+        });
+        return res.status(400).json({
+          error: "Your account could not be located. Please sign in again.",
+          code: "USER_NOT_FOUND",
+        });
       }
 
       // Create project with calculated carbon values and ecological-first defaults
@@ -785,11 +874,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.log("[ProjectSubmit] response sent", { projectId: project.id, statusCode: 200 });
       return;
     } catch (error: any) {
+      const isFkViolation =
+        error?.code === "23503" ||
+        (typeof error?.message === "string" &&
+          (error.message.includes("foreign key constraint") ||
+            error.message.includes("violates") ||
+            error.message.includes("user_id")));
+      const isUserNotFound =
+        typeof error?.message === "string" &&
+        error.message.includes("account could not be located");
+      const isZodError = error?.name === "ZodError";
+
+      let clientMessage: string;
+      if (isFkViolation || isUserNotFound) {
+        clientMessage =
+          "Your account could not be located. Please sign in again.";
+      } else if (isZodError) {
+        clientMessage =
+          (error.errors?.[0]?.message as string | undefined) ??
+          "Invalid submission data. Please check all fields.";
+      } else if (error?.message === "project.create timed out") {
+        clientMessage = "Submission timed out. Please try again.";
+      } else {
+        clientMessage =
+          "Unable to submit project. Please try again or contact support.";
+      }
+
       console.error("[ProjectSubmit] Submission error:", {
+        code: error?.code,
+        constraint: error?.constraint,
         message: error?.message,
+        clientMessage,
         totalMs: Date.now() - requestStartedAt,
       });
-      return res.status(400).json({ error: error.message || "Failed to submit project" });
+      return res.status(400).json({ error: clientMessage });
     }
   });
 
@@ -886,6 +1004,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         metadata: { verifierId },
       });
 
+      // Email: notify verifier of new assignment
+      const project = await storage.getProject(id).catch(() => null);
+      if (project) {
+        storage.getUser(verifierId).then((verifier) => {
+          if (verifier?.email) {
+            emailService.sendVerifierAssigned({
+              projectName: project.name,
+              projectId: id,
+              verifierEmail: verifier.email,
+              verifierName: verifier.name,
+              ecosystemType: project.ecosystemType,
+              areaHa: project.area,
+            }).catch(() => {});
+          }
+        }).catch(() => {});
+      }
       return res.json(updated);
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
@@ -972,6 +1106,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
             comment: comment ?? null,
           },
         });
+        // Email: notify contributor of rejection (fire-and-forget)
+        storage.getUser(project.userId).then((contributor) => {
+          if (contributor?.email) {
+            emailService.sendProjectRejected({
+              projectName: project.name,
+              projectId: id,
+              contributorName: contributor.name,
+              contributorEmail: contributor.email,
+              reason: rejectionReason + (comment ? `: ${comment}` : ""),
+            }).catch(() => {});
+          }
+        }).catch(() => {});
         return res.json({ success: true, message: "Project rejected" });
       }
 
@@ -1000,6 +1146,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
             clarificationNote,
           },
         });
+        // Email: notify contributor clarification is needed
+        storage.getUser(project.userId).then((contributor) => {
+          if (contributor?.email) {
+            emailService.sendProjectClarification({
+              projectName: project.name,
+              projectId: id,
+              contributorName: contributor.name,
+              contributorEmail: contributor.email,
+              reason: clarificationNote,
+            }).catch(() => {});
+          }
+        }).catch(() => {});
         return res.json({
           success: true,
           message: "Clarification requested. The contributor has been notified.",
@@ -1035,11 +1193,114 @@ export async function registerRoutes(app: Express): Promise<Server> {
         },
       });
 
+      // Email: notify contributor of approval
+      storage.getUser(project.userId).then((contributor) => {
+        if (contributor?.email) {
+          emailService.sendProjectApproved({
+            projectName: project.name,
+            projectId: id,
+            contributorName: contributor.name,
+            contributorEmail: contributor.email,
+            ecosystemType: project.ecosystemType,
+            areaHa: project.area,
+          }).catch(() => {});
+        }
+      }).catch(() => {});
       return res.json({ success: true, message: "Project verified successfully" });
     } catch (error: any) {
       return res.status(400).json({ error: error.message });
     }
   });
+
+  // GET /api/projects/:id/environmental-summary — synthesised intelligence summary
+  app.get("/api/projects/:id/environmental-summary", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { id } = req.params;
+    const project = await storage.getProject(id);
+    if (!project) return res.status(404).json({ error: "Project not found" });
+
+    // Pull latest evidence run metrics if available
+    let metrics: any = null;
+    let runCount = 0;
+    try {
+      const runIds = await evidenceService.listRunIds(id);
+      runCount = runIds.length;
+      if (runIds.length > 0) {
+        metrics = await evidenceService.getMetrics(id, runIds[0]!);
+      }
+    } catch {
+      // evidence may not exist yet — return summary without metrics
+    }
+
+    const ndvi = metrics?.vegetation?.ndvi_mean ?? null;
+    const risk = metrics?.risk?.overall_risk_score ?? null;
+    const trend = metrics?.historical?.ndvi_trend ?? null;
+
+    return res.json({
+      projectId: id,
+      registryId: (project as any).registryId ?? null,
+      location: (project as any).location ?? null,
+      ecosystemType: (project as any).ecosystemType ?? null,
+      baselineVsCurrent: metrics ? { ndvi, risk } : null,
+      trend: trend !== null ? { ndvi_trend: trend } : null,
+      monitoringTimelineCount: runCount,
+      status: (project as any).status ?? "unknown",
+      ecosystemHealthIndex: ndvi !== null ? Math.round(ndvi * 100) : null,
+      ecosystemTrajectory: trend === null ? null : trend > 0.005 ? "improving" : trend < -0.005 ? "declining" : "stable",
+      qualityScore: metrics?.validation ?? null,
+      multiCycleTrends: null,
+    });
+  }));
+
+  // ── Public Transparency API — no auth required ─────────────────────────────
+  // GET /api/public/projects/:id — read-only project summary for transparency page
+  app.get("/api/public/projects/:id", asyncHandler(async (req: any, res: any) => {
+    const { id } = req.params;
+    const project = await storage.getProject(id);
+    if (!project || project.status !== "verified") {
+      return res.status(404).json({ error: "Verified project not found" });
+    }
+
+    // Latest evidence metrics (read-only, no sensitive data)
+    let metrics: any = null;
+    let latestRunId: string | null = null;
+    try {
+      const runs = await storage.getAnalysisRunsByProject(id);
+      const latestRun = runs
+        .filter((r) => r.status === "complete")
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+      if (latestRun) {
+        latestRunId = latestRun.runId;
+        const rawMetrics = await evidenceService.getMetrics(id, latestRun.runId);
+        if (rawMetrics) {
+          metrics = {
+            ndvi_mean: rawMetrics.vegetation?.ndvi_mean,
+            ecosystem_health_index: rawMetrics.trust?.ecosystem_health_index,
+            risk_score: rawMetrics.risk?.overall_risk_score,
+            restoration_suitability: rawMetrics.restoration?.suitability_score,
+            trend_direction: rawMetrics.historical?.trend_direction,
+            monitoring_date: rawMetrics.monitoring?.end_date ?? rawMetrics.generated_at,
+            satellite_source: rawMetrics.monitoring?.satellite_source,
+          };
+        }
+      }
+    } catch (_) {}
+
+    return res.json({
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      location: project.location,
+      ecosystemType: project.ecosystemType,
+      areaHa: project.area,
+      status: project.status,
+      verifiedAt: (project as any).verifiedAt ?? null,
+      annualCO2: project.annualCO2,
+      lifetimeCO2: project.lifetimeCO2,
+      registryId: (project as any).registryId ?? null,
+      latestRunId,
+      metrics,
+    });
+  }));
 
   app.get("/api/projects/:id/certificate", async (req, res) => {
     try {
@@ -1160,7 +1421,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/users/verifiers", async (req, res) => {
+  // Verifier list is only needed for project assignment (verifier/admin).
+  app.get("/api/users/verifiers", requireAuth, requireRole("verifier", "admin"), async (_req, res) => {
     try {
       const verifiers = await storage.getUsersByRole('verifier');
       return res.json(verifiers.map(v => ({ ...v, password: undefined })));
@@ -1172,7 +1434,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
 
   // OBJECT STORAGE ROUTES
-  app.post("/api/objects/upload", async (req, res) => {
+  app.post("/api/objects/upload", requireAuth, async (req, res) => {
     try {
       const objectStorageService = new ObjectStorageService();
       const uploadURL = await objectStorageService.getObjectEntityUploadURL();
@@ -1182,7 +1444,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.put("/api/proof-files", async (req, res) => {
+  app.put("/api/proof-files", requireAuth, async (req, res) => {
     try {
       if (!req.body.proofFileURL) {
         return res.status(400).json({ error: "proofFileURL is required" });
@@ -1405,6 +1667,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Project has no valid GIS boundary to analyze" });
       }
 
+      // Deduplication guard: reject if an analysis is already in flight
+      const currentStatus = (project.mrvStatus ?? "").toUpperCase();
+      if (currentStatus === "RUNNING") {
+        const snapshot = await monitoringOrchestratorService.getStatus(projectId);
+        console.warn(`[MRV Trigger] Duplicate trigger rejected for ${projectId} — already at ${snapshot.progress}% (${snapshot.step})`);
+        return res.status(409).json({
+          error: "Analysis already in progress",
+          status: "RUNNING",
+          progress: snapshot.progress,
+          step: snapshot.step,
+        });
+      }
+
       const queued = project.baselineCompletedAt
         ? await monitoringOrchestratorService.triggerScheduledMonitoring({
             projectId,
@@ -1494,298 +1769,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ─── Verifier Intelligence + Reporting APIs (cache-enabled) ─────────────────
-  app.get("/api/projects/:id/timeline", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const timeline = await cachedIntelligence.getTimeline(req.params.id);
-      return res.json(timeline);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
 
-  app.get("/api/projects/:id/monitoring-timeline", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const timeline = await cachedIntelligence.getMonitoringTimeline(req.params.id);
-      return res.json(timeline);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/historical-observations", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const indicator = req.query.indicator ? String(req.query.indicator) : undefined;
-      const history = await cachedIntelligence.getHistoricalObservations(req.params.id, indicator);
-      return res.json(history);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/indicator-history", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const indicator = req.query.indicator ? String(req.query.indicator) : "ndvi";
-      const trend = await cachedIntelligence.getTrendPreparation(req.params.id, indicator);
-      return res.json(trend);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/changes", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const change = await cachedIntelligence.getEnvironmentalChangeFoundation(req.params.id);
-      return res.json(change);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/baseline-vs-current", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const indicator = req.query.indicator ? String(req.query.indicator) : "ndvi";
-      const comparison = await cachedIntelligence.getBaselineVsCurrent(req.params.id, indicator);
-      return res.json(comparison);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/environmental-summary", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const summary = await cachedIntelligence.getEnvironmentalSummary(req.params.id);
-      return res.json(summary);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/satellite-artifacts", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const artifacts = await cachedIntelligence.getSatelliteArtifacts(req.params.id);
-      return res.json(artifacts);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/trend-anomalies", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const anomalies = await cachedIntelligence.getTrendAnomalyMarkers(req.params.id);
-      return res.json(anomalies);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/restoration-risk-score", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const score = await cachedIntelligence.getRestorationRiskScore(req.params.id);
-      return res.json(score);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/monitoring-alerts", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const persist = String(req.query.persist || "false").toLowerCase() === "true";
-      const alerts = await cachedIntelligence.getMonitoringAlerts(req.params.id, persist);
-      return res.json(alerts);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/environmental-insights", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const insights = await cachedIntelligence.getAutomatedInsights(req.params.id);
-      return res.json(insights);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/restoration-trajectory", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const trajectory = await cachedIntelligence.getLongTermTrajectory(req.params.id);
-      return res.json(trajectory);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/seasonal-patterns", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const seasonal = await cachedIntelligence.getSeasonalPatternComparison(req.params.id);
-      return res.json(seasonal);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/notification-foundations", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const events = await cachedIntelligence.getNotificationEventFoundations(req.params.id);
-      return res.json(events);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/monitoring-recommendations", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const recommendations = await cachedIntelligence.getMonitoringRecommendations(req.params.id);
-      return res.json(recommendations);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/intelligence/threshold-rules", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (_req, res) => {
-    try {
-      const config = await cachedIntelligence.getThresholdRuleConfig();
-      return res.json(config);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/intelligence/calibration-presets", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (_req, res) => {
-    try {
-      const presets = await cachedIntelligence.getCalibrationPresets();
-      return res.json(presets);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/calibration-profile", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const profile = await cachedIntelligence.getEffectiveCalibration(req.params.id);
-      return res.json(profile);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.post("/api/intelligence/calibration-profile", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req: AuthRequest, res) => {
-    try {
-      const body = req.body ?? {};
-      const result = await projectIntelligenceAggregationService.upsertCalibrationProfile({
-        scopeType: body.scopeType,
-        scopeId: body.scopeId,
-        ecosystemKey: body.ecosystemKey,
-        profileKey: body.profileKey,
-        thresholdOverrides: body.thresholdOverrides,
-        anomalyWeights: body.anomalyWeights,
-        seasonalTuning: body.seasonalTuning,
-        confidenceTuning: body.confidenceTuning,
-        createdBy: req.user?.id,
-      });
-      return res.json(result);
-    } catch (error: any) {
-      return res.status(400).json({ error: error.message });
-    }
-  });
-
-  app.post("/api/projects/:id/field-evidence", requireAuth, requireRole("verifier", "admin"), upload.single("attachment"), intelligenceLimiter, async (req: AuthRequest, res) => {
-    try {
-      const metrics = req.body.measuredMetrics ? JSON.parse(String(req.body.measuredMetrics)) : {};
-      const objectStorage = new ObjectStorageService();
-      const uploadPath = req.file
-        ? await objectStorage.uploadToPrivate(
-            req.file.originalname,
-            req.file.buffer,
-            req.file.mimetype
-          )
-        : null;
-
-      const result = await projectIntelligenceAggregationService.addFieldEvidence({
-        projectId: req.params.id,
-        monitoringCycleId: req.body.monitoringCycleId ?? null,
-        uploadedBy: req.user?.id ?? null,
-        evidenceType: req.body.evidenceType ?? "FIELD_OBSERVATION",
-        observationDate: req.body.observationDate ?? new Date().toISOString(),
-        latitude: req.body.latitude ? Number(req.body.latitude) : undefined,
-        longitude: req.body.longitude ? Number(req.body.longitude) : undefined,
-        measuredMetrics: metrics,
-        notes: req.body.notes,
-        attachmentPath: uploadPath ?? undefined,
-        metadata: { uploadName: req.file?.originalname ?? null },
-      });
-
-      return res.json(result);
-    } catch (error: any) {
-      return res.status(400).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/field-vs-satellite", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const indicator = req.query.indicator ? String(req.query.indicator) : "ndvi";
-      const result = await cachedIntelligence.getFieldVsSatelliteComparison(req.params.id, indicator);
-      return res.json(result);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.post("/api/projects/:id/ecological-review-note", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req: AuthRequest, res) => {
-    try {
-      const body = req.body ?? {};
-      const result = await projectIntelligenceAggregationService.addEcologicalReviewNote({
-        projectId: req.params.id,
-        monitoringCycleId: body.monitoringCycleId ?? null,
-        verifierId: req.user?.id ?? null,
-        noteType: body.noteType ?? "GENERAL_REVIEW",
-        severity: body.severity ?? "INFO",
-        note: body.note ?? "",
-        tags: body.tags ?? [],
-        metadata: body.metadata ?? {},
-      });
-      return res.json(result);
-    } catch (error: any) {
-      return res.status(400).json({ error: error.message });
-    }
-  });
-
-  app.post("/api/projects/:id/verifier-override-log", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req: AuthRequest, res) => {
-    try {
-      const body = req.body ?? {};
-      const result = await projectIntelligenceAggregationService.addVerifierOverrideLog({
-        projectId: req.params.id,
-        monitoringCycleId: body.monitoringCycleId ?? null,
-        verifierId: req.user?.id ?? null,
-        overrideType: body.overrideType ?? "MANUAL_REVIEW_OVERRIDE",
-        previousValue: body.previousValue ?? null,
-        newValue: body.newValue ?? null,
-        reason: body.reason ?? "Verifier override rationale not provided.",
-        metadata: body.metadata ?? {},
-      });
-      return res.json(result);
-    } catch (error: any) {
-      return res.status(400).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/projects/:id/registry", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (req, res) => {
-    try {
-      const registry = await cachedIntelligence.getAuditReadyRegistryRecord(req.params.id);
-      return res.json(registry);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
-
-  app.get("/api/registry", requireAuth, requireRole("verifier", "admin"), intelligenceLimiter, async (_req, res) => {
-    try {
-      const rows = await cachedIntelligence.listAuditReadyRegistry(200);
-      return res.json(rows);
-    } catch (error: any) {
-      return res.status(500).json({ error: error.message });
-    }
-  });
+  // [PROD-1 Cleaned Obsolete Intelligence/Calibration Endpoints]
 
   app.get("/api/projects/:id/reports", requireAuth, requireRole("verifier", "admin"), async (req, res) => {
     try {
@@ -1969,6 +1954,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const updated = await storage.getProject(projectId);
       console.log(`[MRV Webhook] Project ${projectId} updated — mrvStatus: ${updated?.mrvStatus}`);
+
+      // Email: notify contributor that monitoring cycle completed
+      if (updated) {
+        storage.getUser(updated.userId).then(async (contributor) => {
+          if (!contributor?.email) return;
+          // Try to load metrics for KPI summary in email
+          let metricsKpi: { ecosystemHealthScore?: number; ndviMean?: number; riskScore?: number } = {};
+          try {
+            const runs = await storage.getAnalysisRunsByProject(projectId);
+            const latestRun = runs.sort((a, b) =>
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            )[0];
+            if (latestRun) {
+              const metrics = await evidenceService.getMetrics(projectId, latestRun.runId);
+              if (metrics) {
+                metricsKpi = {
+                  ecosystemHealthScore: metrics.trust?.ecosystem_health_index ?? undefined,
+                  ndviMean: metrics.vegetation?.ndvi_mean ?? undefined,
+                  riskScore: metrics.risk?.overall_risk_score ?? undefined,
+                };
+              }
+            }
+          } catch (_) {}
+          emailService.sendMrvCompleted({
+            projectName: updated.name,
+            projectId,
+            runId: "",
+            contributorEmail: contributor.email,
+            contributorName: contributor.name,
+            ...metricsKpi,
+          }).catch(() => {});
+        }).catch(() => {});
+      }
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
@@ -2273,8 +2291,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         filename: a.filename,
         size_bytes: a.size_bytes,
         checksum_sha256: a.checksum_sha256,
-          generated_at: a.generated_at,
-        })),
+        generated_at: a.generated_at,
+        source: (a as any).source ?? "procedural",
+        dataset: (a as any).dataset ?? null,
+        acquisition_date: (a as any).acquisition_date ?? null,
+      })),
       assetDirectory: assetPipeline.assetsDir,
       requiredAssets: assetPipeline.requiredAssets,
       optionalAssets: assetPipeline.optionalAssets,
@@ -2324,6 +2345,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
     return res.download(result.reportPath, result.filename);
+  }));
+
+  // GET /api/reports/:projectId/:runId/snapshot — return immutable monitoring snapshot JSON
+  app.get("/api/reports/:projectId/:runId/snapshot", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: any, res: any) => {
+    const { projectId, runId } = req.params;
+    const run = await resolveRun(projectId, runId);
+    if (!run) return res.status(404).json({ error: "Evidence run not found" });
+    const { getSnapshotPath } = await import("./reports/evidence-report-builder");
+    const snapshotPath = getSnapshotPath(projectId, runId);
+    const { existsSync, readFileSync } = await import("fs");
+    if (!existsSync(snapshotPath)) {
+      return res.status(404).json({ error: "Snapshot not found — build the report first" });
+    }
+    res.setHeader("Content-Type", "application/json");
+    return res.send(readFileSync(snapshotPath, "utf-8"));
   }));
 
   // ── Report Review Workflow Endpoints (Phase 4C) ───────────────────────────
@@ -2566,6 +2602,549 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       return res.status(409).json({ error: error.message });
     }
+  }));
+
+  // ─── Portfolio Routes (CLIENT-01) ────────────────────────────────────────────
+
+  async function getPortfolioProjects(req: AuthRequest) {
+    const user = req.user!;
+    if (user.role === 'contributor') {
+      return storage.getProjectsByUserId(user.id);
+    }
+    return storage.getAllProjects();
+  }
+
+  // GET /api/portfolio/overview
+  app.get("/api/portfolio/overview", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getPortfolioProjects(req);
+    const active = projects.filter((p: Project) => !(p as any).deletedAt && !(p as any).archivedAt);
+
+    const scores = await Promise.all(active.map((p: Project) => storage.getMrvScore(p.id).catch(() => undefined)));
+    const allRuns = await Promise.all(active.map((p: Project) => storage.getAnalysisRunsByProject(p.id).catch(() => [])));
+
+    const totalProjects = active.length;
+    const totalAreaHa = active.reduce((sum: number, p: Project) => sum + ((p as any).areaHectares ?? p.area ?? 0), 0);
+    const validScores = scores.filter(Boolean);
+    const avgHealthScore = validScores.length > 0
+      ? Math.round(validScores.reduce((sum, s) => sum + s!.trustScore, 0) / validScores.length)
+      : 0;
+    const underReview = active.filter((p: Project) => p.status === 'pending' || p.status === 'needs_clarification').length;
+    const flatRuns = allRuns.flat();
+    const monitoringRuns = flatRuns.filter((r: any) => r.status === 'complete').length;
+    const evidencePackages = flatRuns.filter((r: any) => r.evidencePath).length;
+    const totalCO2 = Math.round(active.reduce((sum: number, p: Project) => sum + ((p as any).co2Captured ?? 0), 0));
+
+    return res.json({
+      totalProjects,
+      totalAreaHa: Math.round(totalAreaHa * 100) / 100,
+      avgHealthScore,
+      underReview,
+      monitoringRuns,
+      evidencePackages,
+      totalCO2,
+    });
+  }));
+
+  // GET /api/portfolio/ecosystem-distribution
+  app.get("/api/portfolio/ecosystem-distribution", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getPortfolioProjects(req);
+    const active = projects.filter((p: Project) => !(p as any).deletedAt && !(p as any).archivedAt);
+
+    const dist: Record<string, { count: number; areaHa: number }> = {};
+    for (const p of active) {
+      const eco = p.ecosystemType || 'Other';
+      if (!dist[eco]) dist[eco] = { count: 0, areaHa: 0 };
+      dist[eco].count++;
+      dist[eco].areaHa += (p as any).areaHectares ?? p.area ?? 0;
+    }
+
+    const totalArea = Object.values(dist).reduce((sum, d) => sum + d.areaHa, 0);
+    const distribution = Object.entries(dist).map(([ecosystem, data]) => ({
+      ecosystem,
+      count: data.count,
+      areaHa: Math.round(data.areaHa * 100) / 100,
+      percentage: totalArea > 0 ? Math.round((data.areaHa / totalArea) * 1000) / 10 : 0,
+    })).sort((a, b) => b.areaHa - a.areaHa);
+
+    return res.json({ distribution, totalArea: Math.round(totalArea * 100) / 100 });
+  }));
+
+  // GET /api/portfolio/rankings
+  app.get("/api/portfolio/rankings", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getPortfolioProjects(req);
+    const active = projects.filter((p: Project) => !(p as any).deletedAt && !(p as any).archivedAt);
+
+    const withScores = await Promise.all(active.map(async (p: Project) => ({
+      project: p,
+      score: await storage.getMrvScore(p.id).catch(() => undefined),
+    })));
+
+    const topPerformers = withScores
+      .filter(ps => ps.score && ps.score.trustScore >= 60)
+      .sort((a, b) => (b.score?.trustScore ?? 0) - (a.score?.trustScore ?? 0))
+      .slice(0, 5)
+      .map(ps => ({
+        id: ps.project.id,
+        name: ps.project.name,
+        ecosystemType: ps.project.ecosystemType,
+        trustScore: ps.score!.trustScore,
+        ndviDeltaPct: ps.score!.ndviDeltaPct,
+        areaHa: (ps.project as any).areaHectares ?? ps.project.area,
+      }));
+
+    const atRisk = withScores
+      .filter(ps => ps.score?.redFlag || ps.project.mrvStatus === 'FAILED' || ps.project.status === 'needs_clarification')
+      .slice(0, 5)
+      .map(ps => ({
+        id: ps.project.id,
+        name: ps.project.name,
+        ecosystemType: ps.project.ecosystemType,
+        trustScore: ps.score?.trustScore ?? 0,
+        status: ps.project.status,
+        mrvStatus: ps.project.mrvStatus,
+        redFlag: ps.score?.redFlag ?? false,
+      }));
+
+    const mostImproved = withScores
+      .filter(ps => ps.score && (ps.score.ndviDeltaPct ?? 0) > 0)
+      .sort((a, b) => (b.score?.ndviDeltaPct ?? 0) - (a.score?.ndviDeltaPct ?? 0))
+      .slice(0, 5)
+      .map(ps => ({
+        id: ps.project.id,
+        name: ps.project.name,
+        ecosystemType: ps.project.ecosystemType,
+        trustScore: ps.score!.trustScore,
+        ndviDeltaPct: ps.score!.ndviDeltaPct,
+      }));
+
+    return res.json({ topPerformers, atRisk, mostImproved });
+  }));
+
+  // GET /api/portfolio/alerts
+  app.get("/api/portfolio/alerts", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getPortfolioProjects(req);
+    const active = projects.filter((p: Project) => !(p as any).deletedAt && !(p as any).archivedAt);
+    const now = new Date();
+    const alerts: any[] = [];
+
+    for (const p of active) {
+      const score = await storage.getMrvScore(p.id).catch(() => undefined);
+
+      if (score?.redFlag) {
+        alerts.push({ type: 'red_flag', severity: 'critical', projectId: p.id, projectName: p.name,
+          message: `Red flag in ${p.name} — MRV trust score critically low` });
+      }
+      if (p.mrvStatus === 'FAILED') {
+        alerts.push({ type: 'mrv_failed', severity: 'critical', projectId: p.id, projectName: p.name,
+          message: `Monitoring run failed for ${p.name}` });
+      }
+      if (p.status === 'needs_clarification') {
+        alerts.push({ type: 'validation_failure', severity: 'critical', projectId: p.id, projectName: p.name,
+          message: `${p.name} requires clarification from verifier` });
+      }
+      if (score && score.ndviDeltaPct != null && score.ndviDeltaPct < -5) {
+        alerts.push({ type: 'declining_ndvi', severity: 'warning', projectId: p.id, projectName: p.name,
+          message: `NDVI declining ${Math.abs(score.ndviDeltaPct).toFixed(1)}% in ${p.name}` });
+      }
+      if ((p as any).nextMonitoringDue && new Date((p as any).nextMonitoringDue) < now && p.mrvStatus !== 'RUNNING') {
+        alerts.push({ type: 'monitoring_overdue', severity: 'warning', projectId: p.id, projectName: p.name,
+          message: `Monitoring overdue for ${p.name} since ${new Date((p as any).nextMonitoringDue).toLocaleDateString()}` });
+      }
+      const runs = await storage.getAnalysisRunsByProject(p.id).catch(() => []);
+      if (runs.length === 0 && p.status === 'verified') {
+        alerts.push({ type: 'no_evidence', severity: 'info', projectId: p.id, projectName: p.name,
+          message: `No evidence packages generated yet for ${p.name}` });
+      }
+    }
+
+    const severityOrder = { critical: 0, warning: 1, info: 2 } as const;
+    alerts.sort((a, b) => severityOrder[a.severity as keyof typeof severityOrder] - severityOrder[b.severity as keyof typeof severityOrder]);
+    return res.json({ alerts, count: alerts.length });
+  }));
+
+  // GET /api/portfolio/insights
+  app.get("/api/portfolio/insights", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getPortfolioProjects(req);
+    const active = projects.filter((p: Project) => !(p as any).deletedAt && !(p as any).archivedAt);
+
+    const scores = await Promise.all(active.map((p: Project) => storage.getMrvScore(p.id).catch(() => undefined)));
+    const validScores = scores.filter(Boolean);
+
+    const totalArea = active.reduce((sum: number, p: Project) => sum + ((p as any).areaHectares ?? p.area ?? 0), 0);
+    const verifiedCount = active.filter((p: Project) => p.status === 'verified').length;
+    const pendingCount = active.filter((p: Project) => p.status === 'pending').length;
+    const avgHealth = validScores.length > 0
+      ? Math.round(validScores.reduce((sum, s) => sum + s!.trustScore, 0) / validScores.length)
+      : 0;
+    const totalCO2 = Math.round(active.reduce((sum: number, p: Project) => sum + ((p as any).co2Captured ?? 0), 0));
+    const improving = validScores.filter(s => (s!.ndviDeltaPct ?? 0) > 0).length;
+
+    const insights: { type: string; text: string }[] = [];
+
+    if (active.length > 0) {
+      insights.push({ type: 'coverage',
+        text: `Portfolio spans ${totalArea.toFixed(0)} ha across ${active.length} project${active.length > 1 ? 's' : ''}.` });
+    }
+    if (verifiedCount > 0) {
+      const pct = Math.round((verifiedCount / active.length) * 100);
+      insights.push({ type: 'verification',
+        text: `${verifiedCount} of ${active.length} projects verified (${pct}% verification rate).` });
+    }
+    if (pendingCount > 0) {
+      insights.push({ type: 'review',
+        text: `${pendingCount} project${pendingCount > 1 ? 's' : ''} awaiting verification review.` });
+    }
+    if (avgHealth > 0) {
+      const label = avgHealth >= 75 ? 'strong' : avgHealth >= 50 ? 'moderate' : 'low';
+      insights.push({ type: 'health',
+        text: `Average portfolio health score is ${avgHealth}/100 (${label}).` });
+    }
+    if (improving > 0 && validScores.length > 0) {
+      insights.push({ type: 'vegetation',
+        text: `${improving} of ${validScores.length} monitored projects showing positive NDVI growth.` });
+    }
+    if (totalCO2 > 0) {
+      insights.push({ type: 'carbon',
+        text: `Total estimated CO₂ sequestration potential: ${totalCO2.toLocaleString()} tonnes.` });
+    }
+
+    return res.json({ insights });
+  }));
+
+  // GET /api/portfolio/projects-geo
+  app.get("/api/portfolio/projects-geo", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getPortfolioProjects(req);
+    const active = projects.filter((p: Project) => !(p as any).deletedAt && !(p as any).archivedAt && (p as any).landBoundary);
+
+    const features = await Promise.all(active.map(async (p: Project) => {
+      let boundary: any[] = [];
+      try { boundary = JSON.parse((p as any).landBoundary!); } catch { return null; }
+      const score = await storage.getMrvScore(p.id).catch(() => undefined);
+      return {
+        id: p.id,
+        name: p.name,
+        ecosystemType: p.ecosystemType,
+        status: p.status,
+        areaHa: (p as any).areaHectares ?? p.area,
+        trustScore: score?.trustScore ?? null,
+        boundary,
+      };
+    }));
+
+    return res.json({ features: features.filter(Boolean) });
+  }));
+
+  // ─── Monitoring Scheduler & Automation (PHASE OPS-1) ─────────────────────────
+  // Additive, read/derivation layer over project records. Does NOT trigger MRV.
+
+  // Resolve which projects a user may see for monitoring (contributor: own; staff: all).
+  async function getMonitoringProjects(req: AuthRequest): Promise<Project[]> {
+    const user = req.user!;
+    if (user.role === "contributor") {
+      return storage.getProjectsByUserId(user.id);
+    }
+    return storage.getAllProjects();
+  }
+
+  // GET /api/monitoring/schedule — derived schedule snapshots for visible projects
+  app.get("/api/monitoring/schedule", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getMonitoringProjects(req);
+    const snapshots = deriveScheduleSnapshots(projects);
+    const summary = buildMonitoringSummary(snapshots);
+    return res.json({ snapshots, summary, frequencies: MONITORING_FREQUENCIES });
+  }));
+
+  // GET /api/monitoring/calendar — calendar events (due + completed) for visible projects
+  app.get("/api/monitoring/calendar", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const projects = await getMonitoringProjects(req);
+    const snapshots = deriveScheduleSnapshots(projects);
+    return res.json({ events: buildCalendarEvents(snapshots) });
+  }));
+
+  // GET /api/monitoring/queue — operations monitoring queue (verifier/admin only)
+  app.get("/api/monitoring/queue", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (_req: AuthRequest, res: any) => {
+    const projects = await storage.getAllProjects();
+    const snapshots = deriveScheduleSnapshots(projects);
+    const queue = buildMonitoringQueue(snapshots);
+    // Queue-ready selection prepared for a future AWS worker (NOT executed here).
+    const pending = selectDueForExecution(snapshots);
+    return res.json({ queue, pending, summary: buildMonitoringSummary(snapshots) });
+  }));
+
+  // PATCH /api/projects/:id/monitoring-schedule — update frequency / enabled / next date
+  app.patch("/api/projects/:id/monitoring-schedule", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const { id } = req.params;
+    if (!isValidUUID(id)) {
+      return res.status(400).json({ message: "Invalid project id" });
+    }
+    const project = await storage.getProject(id);
+    if (!project) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+    const user = req.user!;
+    const isOwner = project.userId === user.id;
+    const isStaff = user.role === "verifier" || user.role === "admin";
+    if (!isOwner && !isStaff) {
+      return res.status(403).json({ message: "Not authorised to modify this schedule" });
+    }
+
+    const scheduleSchema = z.object({
+      monitoringFrequency: z.enum(["weekly", "biweekly", "monthly", "quarterly", "yearly"]).optional(),
+      monitoringEnabled: z.boolean().optional(),
+      nextMonitoringDue: z.string().datetime().optional(),
+    });
+    const parsed = scheduleSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Invalid schedule payload", errors: parsed.error.flatten() });
+    }
+
+    const updates: Partial<Project> = {};
+    if (parsed.data.monitoringFrequency !== undefined) {
+      const freq = normalizeFrequency(parsed.data.monitoringFrequency);
+      updates.monitoringFrequency = freq;
+      // If no explicit next date provided, recompute from now so the change takes effect.
+      if (parsed.data.nextMonitoringDue === undefined && !project.nextMonitoringDue) {
+        updates.nextMonitoringDue = computeNextMonitoringDate(new Date(), freq);
+      }
+    }
+    if (parsed.data.monitoringEnabled !== undefined) {
+      updates.monitoringEnabled = parsed.data.monitoringEnabled;
+    }
+    if (parsed.data.nextMonitoringDue !== undefined) {
+      updates.nextMonitoringDue = new Date(parsed.data.nextMonitoringDue);
+    }
+
+    const updated = await storage.updateProject(id, updates);
+    if (!updated) {
+      return res.status(404).json({ message: "Project not found" });
+    }
+    const snapshot = deriveScheduleSnapshots([updated])[0] ?? null;
+    return res.json({ ok: true, snapshot });
+  }));
+
+  // ─── Review Threads & Clarification Workflow (PHASE OPS-2) ───────────────────
+  // Additive collaborative verification layer. Existing approve/reject/clarify
+  // status flow is untouched; this adds threaded discussion on top.
+
+  const ATTACHMENT_MIME_ALLOW = new Set([
+    "application/pdf",
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/msword",
+  ]);
+
+  // Returns the project if the requester may participate (owner or staff), else null.
+  async function getReviewableProject(req: AuthRequest, projectId: string): Promise<Project | null> {
+    const project = await storage.getProject(projectId);
+    if (!project) return null;
+    const user = req.user!;
+    const isStaff = user.role === "verifier" || user.role === "admin";
+    const isOwner = project.userId === user.id;
+    return isStaff || isOwner ? project : null;
+  }
+
+  async function resolveAuthor(req: AuthRequest): Promise<{ id: string; name: string; role: string }> {
+    const user = req.user!;
+    const record = await storage.getUser(user.id).catch(() => undefined);
+    return { id: user.id, name: record?.name ?? "Unknown", role: user.role };
+  }
+
+  // Persist multipart attachments (graceful fallback when object storage is off).
+  async function processAttachments(req: any): Promise<Attachment[]> {
+    const files = (req.files ?? []) as Express.Multer.File[];
+    if (!files.length) return [];
+    const storageConfigured = Boolean(process.env.PRIVATE_OBJECT_DIR);
+    const out: Attachment[] = [];
+    for (const file of files) {
+      if (!ATTACHMENT_MIME_ALLOW.has(file.mimetype)) continue;
+      let url: string | null = null;
+      if (storageConfigured) {
+        try {
+          const objectStorage = new ObjectStorageService();
+          const fileName = `review-${Date.now()}-${file.originalname}`;
+          url = await objectStorage.uploadToPrivate(fileName, file.buffer, file.mimetype);
+        } catch (err) {
+          console.error("[Review] attachment upload failed", err);
+        }
+      }
+      out.push({ name: file.originalname, url, size: file.size, mimetype: file.mimetype });
+    }
+    return out;
+  }
+
+  // GET thread (comments + clarifications) — owner or staff
+  app.get("/api/projects/:id/review-thread", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const { id } = req.params;
+    if (!isValidUUID(id)) return res.status(400).json({ error: "Invalid project id" });
+    const project = await getReviewableProject(req, id);
+    if (!project) return res.status(403).json({ error: "Not authorised to view this review thread" });
+    const thread = await reviewService.getThread(id);
+    return res.json(thread);
+  }));
+
+  // GET review timeline — owner or staff
+  app.get("/api/projects/:id/review-timeline", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const { id } = req.params;
+    if (!isValidUUID(id)) return res.status(400).json({ error: "Invalid project id" });
+    const project = await getReviewableProject(req, id);
+    if (!project) return res.status(403).json({ error: "Not authorised" });
+    const timeline = await reviewService.getTimeline(id);
+    return res.json({ projectId: id, timeline });
+  }));
+
+  // POST general comment / reply (with optional attachments) — owner or staff
+  app.post("/api/projects/:id/review-comments", requireAuth, upload.array("attachments", 5), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { id } = req.params;
+    if (!isValidUUID(id)) return res.status(400).json({ error: "Invalid project id" });
+    const project = await getReviewableProject(req, id);
+    if (!project) return res.status(403).json({ error: "Not authorised to comment on this project" });
+    const parsed = reviewCommentSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid comment", details: parsed.error.flatten() });
+    const author = await resolveAuthor(req);
+    const attachments = await processAttachments(req);
+    const comment = await reviewService.addComment({
+      projectId: id,
+      projectName: project.name,
+      author,
+      body: parsed.data.body,
+      parentId: parsed.data.parentId ?? null,
+      attachments,
+    });
+    return res.status(201).json({ comment });
+  }));
+
+  // POST clarification request — verifier/admin
+  app.post("/api/projects/:id/clarifications", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { id } = req.params;
+    if (!isValidUUID(id)) return res.status(400).json({ error: "Invalid project id" });
+    const project = await storage.getProject(id);
+    if (!project) return res.status(404).json({ error: "Project not found" });
+    const parsed = clarificationRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid clarification", details: parsed.error.flatten() });
+    const author = await resolveAuthor(req);
+    const clarification = await reviewService.requestClarification({
+      projectId: id,
+      author,
+      body: parsed.data.body,
+      category: parsed.data.category,
+    });
+    return res.status(201).json({ clarification });
+  }));
+
+  // POST contributor response to a clarification (with attachments) — owner or staff
+  app.post("/api/clarifications/:commentId/respond", requireAuth, upload.array("attachments", 5), asyncHandler(async (req: AuthRequest, res: any) => {
+    const { commentId } = req.params;
+    if (!isValidUUID(commentId)) return res.status(400).json({ error: "Invalid clarification id" });
+    const existing = await reviewRepository.getById(commentId);
+    if (!existing || existing.kind !== "clarification") return res.status(404).json({ error: "Clarification not found" });
+    const project = await getReviewableProject(req, existing.projectId);
+    if (!project) return res.status(403).json({ error: "Not authorised to respond" });
+    const parsed = clarificationResponseSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid response", details: parsed.error.flatten() });
+    const author = await resolveAuthor(req);
+    const attachments = await processAttachments(req);
+    const result = await reviewService.submitResponse({ clarificationId: commentId, author, body: parsed.data.body, attachments });
+    if (!result) return res.status(404).json({ error: "Clarification not found" });
+    return res.status(201).json(result);
+  }));
+
+  // POST clarification lifecycle transitions — verifier/admin
+  app.post("/api/clarifications/:commentId/resolve", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const author = await resolveAuthor(req);
+    const updated = await reviewService.resolveClarification(req.params.commentId, author);
+    if (!updated) return res.status(404).json({ error: "Clarification not found" });
+    return res.json({ clarification: updated });
+  }));
+
+  app.post("/api/clarifications/:commentId/reopen", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const author = await resolveAuthor(req);
+    const updated = await reviewService.reopenClarification(req.params.commentId, author);
+    if (!updated) return res.status(404).json({ error: "Clarification not found" });
+    return res.json({ clarification: updated });
+  }));
+
+  app.post("/api/clarifications/:commentId/acknowledge", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const author = await resolveAuthor(req);
+    const updated = await reviewService.acknowledgeClarification(req.params.commentId, author);
+    if (!updated) return res.status(404).json({ error: "Clarification not found" });
+    return res.json({ clarification: updated });
+  }));
+
+  // POST archive (audit-safe; never deletes) — verifier/admin
+  app.post("/api/review-comments/:commentId/archive", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const author = await resolveAuthor(req);
+    const updated = await reviewService.archiveComment(req.params.commentId, author);
+    if (!updated) return res.status(404).json({ error: "Comment not found" });
+    return res.json({ comment: updated });
+  }));
+
+  // GET review inbox (aggregate clarifications) — verifier/admin
+  app.get("/api/review/inbox", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (_req: AuthRequest, res: any) => {
+    const inbox = await reviewService.getInbox();
+    return res.json(inbox);
+  }));
+
+  // ─── Grounded Ecological Insights (PHASE AI-1) ───────────────────────────────
+  // Deterministic, evidence-backed insights. No AI/LLM, no free-form text.
+
+  // GET insights for a run (owner or staff) — generates on first access.
+  app.get("/api/insights/:projectId/:runId", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    if (!isValidUUID(projectId)) return res.status(400).json({ error: "Invalid project id" });
+    const project = await getReviewableProject(req, projectId);
+    if (!project) return res.status(403).json({ error: "Not authorised to view insights for this project" });
+    const regenerate = req.query.regenerate === "true";
+    const insights = await insightService.getInsights(projectId, runId, { regenerate });
+    if (!insights) return res.status(404).json({ error: "Insights unavailable — evidence package not found for this run" });
+    return res.json(insights);
+  }));
+
+  // GET current-vs-previous insight diff (owner or staff)
+  app.get("/api/insights/:projectId/:runId/diff", requireAuth, asyncHandler(async (req: AuthRequest, res: any) => {
+    const { projectId, runId } = req.params;
+    if (!isValidUUID(projectId)) return res.status(400).json({ error: "Invalid project id" });
+    const project = await getReviewableProject(req, projectId);
+    if (!project) return res.status(403).json({ error: "Not authorised" });
+    const diff = await insightService.diff(projectId, runId);
+    return res.json(diff);
+  }));
+
+  // GET portfolio ecological insights (verifier/admin)
+  app.get("/api/insights/portfolio", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (_req: AuthRequest, res: any) => {
+    const projects = await storage.getAllProjects();
+    const active = projects.filter((p) => !(p as any).deletedAt && !(p as any).archivedAt);
+    const portfolio = await insightService.portfolio(active.map((p) => ({ id: p.id, name: p.name })));
+    return res.json(portfolio);
+  }));
+
+  // ─── Portfolio Intelligence & Executive Reporting (PHASE AI-2) ──────────────
+  // Deterministic org-level intelligence derived from AI-1 project insights.
+
+  // GET full portfolio intelligence (verifier/admin)
+  app.get("/api/portfolio-intelligence", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (_req: AuthRequest, res: any) => {
+    const intel = await portfolioIntelligenceService.build();
+    return res.json(intel);
+  }));
+
+  // GET organisation-wide activity timeline (verifier/admin)
+  app.get("/api/portfolio-intelligence/timeline", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (req: AuthRequest, res: any) => {
+    const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit ?? "60"), 10) || 60));
+    const timeline = await portfolioIntelligenceService.timeline(limit);
+    return res.json({ timeline });
+  }));
+
+  // GET build + download the Executive Portfolio DOCX (verifier/admin)
+  app.get("/api/portfolio-intelligence/report/download", requireAuth, requireRole("verifier", "admin"), asyncHandler(async (_req: AuthRequest, res: any) => {
+    const result = await portfolioReportBuilder.build();
+    const fs = await import("fs");
+    if (!fs.existsSync(result.path)) {
+      return res.status(500).json({ error: "Report generation failed" });
+    }
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    res.setHeader("Content-Disposition", `attachment; filename="nevara-portfolio-report.docx"`);
+    return fs.createReadStream(result.path).pipe(res);
   }));
 
   const httpServer = createServer(app);

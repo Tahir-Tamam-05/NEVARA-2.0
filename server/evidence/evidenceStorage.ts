@@ -2,7 +2,9 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 
-export const EVIDENCE_BASE_DIR = path.resolve(process.cwd(), "evidence");
+export const EVIDENCE_BASE_DIR = process.env.EVIDENCE_BASE_DIR
+  ? path.resolve(process.env.EVIDENCE_BASE_DIR)
+  : path.resolve(process.cwd(), "evidence");
 
 export function getEvidenceRunDir(projectId: string, runId: string): string {
   return path.join(EVIDENCE_BASE_DIR, projectId, runId);

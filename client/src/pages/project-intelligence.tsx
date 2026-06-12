@@ -13,9 +13,12 @@ import {
   CheckCircle2, FileText, Image as ImageIcon, ShieldCheck, TrendingDown, TrendingUp,
   ChevronDown, GitCompare, Search, Filter, ArrowUpDown, Play, Check, XCircle,
   Send, Star, Package, Eye, AlertCircle, CircleDot, Minus,
-  ZapOff, Zap, CalendarClock, ClipboardList,
-  MapPin, Leaf, Droplets, Flame, Wind,
+  ZapOff, Zap, CalendarClock, ClipboardList, Download,
+  MapPin, Leaf, Droplets, Flame, Wind, MessageSquare, Sparkles, ExternalLink,
 } from 'lucide-react';
+import { ReviewDiscussion } from '@/components/review/review-discussion';
+import { ReviewTimeline } from '@/components/review/review-timeline';
+import { AiInsightsPanel } from '@/components/intelligence/ai-insights-panel';
 import {
   intelligenceApi,
   computeKpiDeltas,
@@ -28,6 +31,7 @@ import {
   type ReleaseHistoryResponse,
   type AuditHistoryResponse,
 } from '@/lib/intelligence-api';
+import { safeErrorMsg } from '@/lib/safe-error';
 import { SubtleOceanBackground } from '@/components/ocean-background';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { useState, useEffect, useRef, useMemo } from 'react';
@@ -48,7 +52,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
-  ResponsiveContainer, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip,
+  ResponsiveContainer, LineChart, AreaChart, Area, Line, CartesianGrid, XAxis, YAxis, Tooltip, Legend,
 } from 'recharts';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -109,6 +113,15 @@ const SECTION_WORKFLOW: Record<string, string> = {
 
 const REVIEW_STATES = ['draft', 'under_review', 'changes_requested', 'approved', 'published'] as const;
 
+const TEMPORAL_COMPARE_OPTIONS = [
+  { value: 'none', label: 'No Comparison' },
+  { value: '1yr', label: '1 Year Ago' },
+  { value: '2yr', label: '2 Years Ago' },
+  { value: '3yr', label: '3 Years Ago' },
+  { value: 'baseline', label: 'Baseline Year' },
+  { value: 'prev-run', label: 'Previous Run' },
+] as const;
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function fmt(value: any, fallback = '—') {
@@ -158,6 +171,12 @@ function runShortId(runId: string) {
   return runId.slice(-8).toUpperCase();
 }
 
+function authedDownload(url: string) {
+  const token = localStorage.getItem('bluecarbon_token');
+  const sep = url.includes('?') ? '&' : '?';
+  window.open(token ? `${url}${sep}token=${encodeURIComponent(token)}` : url, '_blank');
+}
+
 function packageAge(createdAt?: string | null): string {
   if (!createdAt) return '—';
   const ms = Date.now() - new Date(createdAt).getTime();
@@ -167,53 +186,60 @@ function packageAge(createdAt?: string | null): string {
   return `${days} days ago`;
 }
 
-// ─── KPI Delta Card ──────────────────────────────────────────────────────────
+// ─── Eco KPI Card ─────────────────────────────────────────────────────────────
 
-function KpiDeltaCard({ delta }: { delta: KpiDelta }) {
-  const noData = delta.current == null;
-  const noDelta = delta.delta == null || delta.previous == null;
-
-  const deltaColorClass =
-    delta.sentiment === 'positive'
-      ? 'text-emerald-600 dark:text-emerald-400'
-      : delta.sentiment === 'negative'
-      ? 'text-red-500 dark:text-red-400'
-      : 'text-amber-500 dark:text-amber-400';
-
-  const sign = delta.delta != null && delta.delta > 0 ? '+' : '';
-  const deltaLabel = noDelta
-    ? 'No comparison'
-    : `${sign}${delta.delta!.toFixed(2)}${delta.unit}${delta.deltaPct != null ? ` (${sign}${delta.deltaPct.toFixed(1)}%)` : ''}`;
-
+function EcoKpiCard({
+  label,
+  value,
+  unit = '',
+  subtitle,
+  trend,
+  trendLabel,
+  accentColor,
+  icon: Icon,
+  iconBg,
+  iconColor,
+}: {
+  label: string;
+  value: string | number | null;
+  unit?: string;
+  subtitle?: string;
+  trend?: 'up' | 'down' | 'stable' | null;
+  trendLabel?: string;
+  accentColor: string;
+  icon: React.ElementType;
+  iconBg: string;
+  iconColor: string;
+}) {
+  const displayVal = value === null || value === undefined || value === '—' ? '—' : `${value}${unit}`;
   return (
     <Card className="relative overflow-hidden">
-      <div
-        className={`absolute inset-x-0 top-0 h-0.5 ${
-          delta.sentiment === 'positive'
-            ? 'bg-emerald-500'
-            : delta.sentiment === 'negative'
-            ? 'bg-red-500'
-            : 'bg-amber-400'
-        }`}
-      />
-      <CardHeader className="pb-2">
-        <CardDescription>{delta.label}</CardDescription>
-        <CardTitle className="text-2xl tabular-nums">
-          {noData ? '—' : `${delta.current!.toFixed(2)}${delta.unit}`}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className={`flex items-center gap-1 text-sm font-medium ${noData ? 'text-muted-foreground' : deltaColorClass}`}>
-          {!noDelta && delta.direction === 'up' && <TrendingUp className="w-4 h-4" />}
-          {!noDelta && delta.direction === 'down' && <TrendingDown className="w-4 h-4" />}
-          {!noDelta && delta.direction === 'stable' && <Minus className="w-4 h-4" />}
-          <span className="truncate">{deltaLabel}</span>
+      <div className={`absolute inset-x-0 top-0 h-1 rounded-t-xl ${accentColor}`} />
+      <CardContent className="pt-4 pb-3">
+        <div className="flex items-start justify-between mb-2">
+          <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${iconBg}`}>
+            <Icon className={`w-4 h-4 ${iconColor}`} />
+          </div>
+          {trend && trend !== 'stable' && trendLabel && (
+            <div className={`flex items-center gap-0.5 text-[11px] font-semibold ${
+              trend === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'
+            }`}>
+              {trend === 'up' ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+              <span>{trendLabel}</span>
+            </div>
+          )}
+          {trend === 'stable' && trendLabel && (
+            <div className="flex items-center gap-0.5 text-[11px] font-medium text-muted-foreground">
+              <Minus className="w-3 h-3" />
+              <span>{trendLabel}</span>
+            </div>
+          )}
         </div>
-        {!noDelta && (
-          <p className="text-xs text-muted-foreground mt-1">
-            Previous: {delta.previous!.toFixed(2)}{delta.unit}
-          </p>
-        )}
+        <p className="text-2xl font-bold tabular-nums leading-tight tracking-tight">
+          {displayVal}
+        </p>
+        <p className="text-[11px] uppercase tracking-wider text-muted-foreground mt-0.5 font-medium">{label}</p>
+        {subtitle && <p className="text-[10px] text-muted-foreground/60 mt-0.5 truncate">{subtitle}</p>}
       </CardContent>
     </Card>
   );
@@ -231,7 +257,8 @@ function ChangeDetectionPanel({ items }: { items: ChangeSummaryItem[] }) {
   const colorFor = (dir: ChangeSummaryItem['direction']) => {
     if (dir === 'improved') return 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20';
     if (dir === 'declined') return 'border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20';
-    return 'border-amber-200 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/10';
+    if (dir === 'stable') return 'border-amber-200 dark:border-amber-800 bg-amber-50/30 dark:bg-amber-950/10';
+    return 'border-border bg-muted/20';
   };
 
   if (!items.length) {
@@ -240,7 +267,7 @@ function ChangeDetectionPanel({ items }: { items: ChangeSummaryItem[] }) {
         <GitCompare className="w-8 h-8 mx-auto text-muted-foreground/40" />
         <p className="text-sm font-medium text-muted-foreground">No comparison data available</p>
         <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-          Change detection compares metrics between two evidence runs. Use the run selector above to choose a baseline run, or trigger a new MRV analysis to generate a second run.
+          Change detection compares indicators between monitoring periods. Select a comparison period above using the Compare selector, or trigger a second MRV analysis run to unlock full multi-indicator comparison.
         </p>
       </div>
     );
@@ -344,9 +371,7 @@ function HubEvidenceSection({
                   alt={section.title}
                   loading="lazy"
                   className="w-full h-full object-cover"
-                  onLoad={() => console.debug(`[evidence-asset] render:ok ${section.filename} run=${runId}`)}
                   onError={() => {
-                    console.warn(`[evidence-asset] render:fail ${section.filename} url=${src}`);
                     onImgError(section.filename);
                   }}
                 />
@@ -452,7 +477,7 @@ function EvidenceHealthPanel({
   if (!runId) {
     return (
       <div className="py-8 text-center text-muted-foreground border border-dashed rounded-xl text-sm">
-        No evidence run available.
+        No monitoring cycle available. Trigger a monitoring analysis to generate an evidence package.
       </div>
     );
   }
@@ -469,7 +494,7 @@ function EvidenceHealthPanel({
             {status === 'warning' && <AlertCircle className="w-3.5 h-3.5" />}
             {badgeLabel}
           </span>
-          <p className="text-xs text-muted-foreground mt-1">Validation score / 100</p>
+          <p className="text-xs text-muted-foreground mt-1">Monitoring confidence / 100</p>
         </div>
         {/* Completion bar */}
         <div className="flex-1 hidden md:block">
@@ -489,12 +514,12 @@ function EvidenceHealthPanel({
       {/* Grid metrics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
-          { label: 'Generated Assets', value: generated, icon: <Package className="w-4 h-4 text-emerald-500" /> },
-          { label: 'Missing Assets', value: missing, icon: <ZapOff className="w-4 h-4 text-red-500" /> },
-          { label: 'Warnings', value: warnings, icon: <AlertTriangle className="w-4 h-4 text-amber-500" /> },
-          { label: 'Errors', value: errors, icon: <XCircle className="w-4 h-4 text-red-500" /> },
-          { label: 'Workflows Run', value: workflows, icon: <Zap className="w-4 h-4 text-blue-500" /> },
-          { label: 'Evidence Version', value: version, icon: <FileText className="w-4 h-4 text-muted-foreground" /> },
+          { label: 'Confirmed Evidence Files', value: generated, icon: <Package className="w-4 h-4 text-emerald-500" /> },
+          { label: 'Missing Files', value: missing, icon: <ZapOff className="w-4 h-4 text-red-500" /> },
+          { label: 'Alerts', value: warnings, icon: <AlertTriangle className="w-4 h-4 text-amber-500" /> },
+          { label: 'Issues', value: errors, icon: <XCircle className="w-4 h-4 text-red-500" /> },
+          { label: 'Workflows Completed', value: workflows, icon: <Zap className="w-4 h-4 text-blue-500" /> },
+          { label: 'Package Version', value: version, icon: <FileText className="w-4 h-4 text-muted-foreground" /> },
           { label: 'Package Age', value: age, icon: <CalendarClock className="w-4 h-4 text-muted-foreground" /> },
           { label: 'Completion', value: `${completion}%`, icon: <ClipboardList className="w-4 h-4 text-muted-foreground" /> },
         ].map(({ label, value, icon }) => (
@@ -584,7 +609,7 @@ function ReviewActions({
       setNotes('');
       onSuccess();
     } catch (err: any) {
-      toast({ title: `${label} failed`, description: err.message, variant: 'destructive' });
+      toast({ title: `${label} failed`, description: safeErrorMsg(err), variant: 'destructive' });
     }
   }
 
@@ -687,28 +712,112 @@ function ProjectTimeline({
 
   for (const item of runDetails) {
     const r = item.run;
-    events.push({
-      date: r.completedAt ?? r.startedAt,
-      label: `MRV Evidence Run`,
-      sub: `${runShortId(r.runId)} · ${humanize(r.status)}`,
-      icon: <Satellite className="w-3.5 h-3.5" />,
-      color: (r.status === 'complete' || r.status === 'completed') ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400' : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400',
-    });
+    const isComplete = r.status === 'complete' || r.status === 'completed';
+
+    // MRV analysis started
+    if (r.startedAt) {
+      events.push({
+        date: r.startedAt,
+        label: 'MRV Analysis Started',
+        sub: `Run ${runShortId(r.runId)} · satellite pipeline triggered`,
+        icon: <Satellite className="w-3.5 h-3.5" />,
+        color: 'border-cyan-400 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-600 dark:text-cyan-400',
+      });
+    }
+
+    // MRV analysis completed
+    if (r.completedAt) {
+      events.push({
+        date: r.completedAt,
+        label: isComplete ? 'MRV Analysis Completed' : `MRV Analysis ${humanize(r.status)}`,
+        sub: `Run ${runShortId(r.runId)} · ${isComplete ? 'evidence package ready' : humanize(r.status)}`,
+        icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+        color: isComplete
+          ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400'
+          : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400',
+      });
+    }
+
+    // Validation completed
+    const val = item.validation?.validation;
+    if (val?.validated_at) {
+      events.push({
+        date: val.validated_at,
+        label: `Evidence Validation ${val.status === 'pass' ? 'Passed' : val.status === 'fail' ? 'Failed' : 'Warning'}`,
+        sub: `Run ${runShortId(r.runId)} · score ${val.score ?? '—'}/100`,
+        icon: <ShieldCheck className="w-3.5 h-3.5" />,
+        color: val.status === 'pass'
+          ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400'
+          : val.status === 'fail'
+          ? 'border-red-400 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400'
+          : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400',
+      });
+    }
 
     if (item.review?.review) {
       const rev = item.review.review;
-      const revLabel =
-        rev.status === 'published' ? 'Report Published' :
-        rev.status === 'approved' ? 'Report Approved' :
-        rev.status === 'under_review' ? 'Review Started' :
-        rev.status === 'changes_requested' ? 'Changes Requested' : 'Draft Created';
-      events.push({
-        date: rev.updatedAt ?? rev.createdAt,
-        label: revLabel,
-        sub: `Run ${runShortId(r.runId)}`,
-        icon: <Eye className="w-3.5 h-3.5" />,
-        color: rev.status === 'published' ? 'border-violet-400 bg-violet-50 dark:bg-violet-950/30 text-violet-600 dark:text-violet-400' : 'border-muted-foreground/30 bg-muted/30 text-muted-foreground',
-      });
+
+      // Report draft created
+      if (rev.createdAt) {
+        events.push({
+          date: rev.createdAt,
+          label: 'Report Draft Generated',
+          sub: `Run ${runShortId(r.runId)} · draft-report.docx`,
+          icon: <FileText className="w-3.5 h-3.5" />,
+          color: 'border-blue-400 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400',
+        });
+      }
+
+      // Review started
+      if (rev.reviewedAt && rev.status !== 'draft') {
+        events.push({
+          date: rev.reviewedAt,
+          label: rev.status === 'changes_requested' ? 'Changes Requested' : 'Review Started',
+          sub: `Run ${runShortId(r.runId)}${rev.reviewedBy ? ` · by ${String(rev.reviewedBy).slice(0, 8).toUpperCase()}` : ''}`,
+          icon: <Eye className="w-3.5 h-3.5" />,
+          color: rev.status === 'changes_requested'
+            ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400'
+            : 'border-blue-400 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400',
+        });
+      }
+
+      // Approved
+      if (rev.status === 'approved' || rev.status === 'published') {
+        events.push({
+          date: rev.reviewedAt ?? rev.updatedAt,
+          label: 'Report Approved',
+          sub: `Run ${runShortId(r.runId)}${rev.reviewNotes ? ` · "${rev.reviewNotes}"` : ''}`,
+          icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+          color: 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400',
+        });
+      }
+
+      // Published
+      if (rev.status === 'published' && rev.publishedAt) {
+        events.push({
+          date: rev.publishedAt,
+          label: 'Report Published',
+          sub: `Run ${runShortId(r.runId)} · publicly available`,
+          icon: <Send className="w-3.5 h-3.5" />,
+          color: 'border-violet-400 bg-violet-50 dark:bg-violet-950/30 text-violet-600 dark:text-violet-400',
+        });
+      }
+    }
+
+    // Releases
+    const releases: any[] = item.releases ?? [];
+    for (const rel of releases) {
+      if (rel.releasedAt) {
+        events.push({
+          date: rel.releasedAt,
+          label: `Report Released v${rel.reportVersion}`,
+          sub: `Run ${runShortId(r.runId)} · ${rel.isLatest ? 'latest release' : 'superseded'}${rel.releaseNotes ? ` · "${rel.releaseNotes}"` : ''}`,
+          icon: <Star className="w-3.5 h-3.5" />,
+          color: rel.isLatest
+            ? 'border-violet-400 bg-violet-50 dark:bg-violet-950/30 text-violet-600 dark:text-violet-400'
+            : 'border-muted-foreground/30 bg-muted/20 text-muted-foreground',
+        });
+      }
     }
   }
 
@@ -922,14 +1031,96 @@ function ReleasePanelInline({
       setNotes('');
       onSuccess();
     } catch (err: any) {
-      toast({ title: 'Release failed', description: err.message, variant: 'destructive' });
+      toast({ title: 'Release failed', description: safeErrorMsg(err), variant: 'destructive' });
     } finally {
       setLoading(false);
     }
   }
 
+  // Status pipeline steps
+  const pipeline = [
+    { key: 'approved',  label: 'Approved',  icon: <CheckCircle2 className="w-3 h-3" /> },
+    { key: 'published', label: 'Published', icon: <Send className="w-3 h-3" /> },
+    { key: 'released',  label: 'Released',  icon: <Star className="w-3 h-3" /> },
+  ];
+  const currentStep = latestRelease?.status === 'released' ? 2
+    : reviewStatus === 'published' ? 1
+    : reviewStatus === 'approved' ? 0
+    : -1;
+
+  // Generate a text-based audit summary for download
+  function downloadAuditSummary() {
+    const lines = [
+      '═══════════════════════════════════════════════════════',
+      '          NEVARA MRV PLATFORM — RELEASE AUDIT SUMMARY',
+      '═══════════════════════════════════════════════════════',
+      '',
+      `Project ID   : ${projectId}`,
+      `Run ID       : ${runId}`,
+      `Review Status: ${humanize(reviewStatus ?? 'N/A')}`,
+      '',
+      latestRelease ? [
+        '─── Latest Release ─────────────────────────────────────',
+        `Version      : v${latestRelease.reportVersion}`,
+        `Status       : ${humanize(latestRelease.status)}`,
+        `Released At  : ${fmtDateTime(latestRelease.releasedAt)}`,
+        `Released By  : ${latestRelease.releasedBy ?? 'N/A'}`,
+        `Notes        : ${latestRelease.releaseNotes ?? 'None'}`,
+      ].join('\n') : '─── No releases yet ────────────────────────────────────',
+      '',
+      '─── Release History ────────────────────────────────────',
+      ...releases.map((r) =>
+        `  v${r.reportVersion}  |  ${humanize(r.status).padEnd(12)}  |  ${fmtDateTime(r.releasedAt)}  |  ${r.releasedBy?.slice(0, 8).toUpperCase() ?? 'N/A'}`,
+      ),
+      '',
+      `Generated    : ${new Date().toISOString()}`,
+      '═══════════════════════════════════════════════════════',
+    ].join('\n');
+    const blob = new Blob([lines], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nevara-audit-summary-${projectId.slice(0, 8)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-4">
+      {/* Release status pipeline */}
+      <div className="rounded-xl border bg-muted/10 p-4">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Release Pipeline</p>
+          <button
+            type="button"
+            onClick={downloadAuditSummary}
+            className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded border border-border/50 hover:border-border"
+          >
+            <Download className="w-3 h-3" />
+            Audit Summary
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          {pipeline.map((step, i) => (
+            <div key={step.key} className="flex items-center gap-2">
+              <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all
+                ${i <= currentStep
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                  : 'bg-muted/40 text-muted-foreground border-border'
+                }
+              `}>
+                {step.icon}
+                {step.label}
+              </div>
+              {i < pipeline.length - 1 && (
+                <div className={`h-px w-6 ${i < currentStep ? 'bg-emerald-400/60' : 'bg-border'}`} />
+              )}
+            </div>
+          ))}
+          <div className="ml-auto flex-shrink-0">{releaseStatusPill()}</div>
+        </div>
+      </div>
+
       {/* Status summary */}
       <div className="rounded-xl border bg-muted/20 p-4 flex flex-wrap items-center gap-4">
         <div>
@@ -948,7 +1139,7 @@ function ReleasePanelInline({
             </div>
             <div>
               <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">Released By</p>
-              <p className="font-semibold text-sm">{latestRelease.releasedBy ? latestRelease.releasedBy.slice(0, 8).toUpperCase() : '—'}</p>
+              <p className="font-semibold text-sm font-mono">{latestRelease.releasedBy ? latestRelease.releasedBy.slice(0, 8).toUpperCase() : '—'}</p>
             </div>
             {latestRelease.releaseNotes && (
               <div className="flex-1 min-w-[200px]">
@@ -959,6 +1150,42 @@ function ReleasePanelInline({
           </>
         )}
       </div>
+
+      {/* Verifier signature block — shown when approved or published or released */}
+      {(reviewStatus === 'approved' || reviewStatus === 'published' || latestRelease?.status === 'released') && review && (
+        <div className="rounded-xl border-2 border-emerald-500/25 bg-emerald-500/5 p-4">
+          <div className="flex items-center gap-2 mb-3">
+            <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              Verification Signature
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Verifier ID</p>
+              <p className="text-sm font-mono font-semibold">{review.reviewedBy ? String(review.reviewedBy).slice(0, 8).toUpperCase() : '—'}</p>
+            </div>
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Review Status</p>
+              <p className="text-sm font-semibold capitalize">{humanize(review.status)}</p>
+            </div>
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Approved At</p>
+              <p className="text-sm font-semibold">{review.reviewedAt ? fmtDateTime(review.reviewedAt) : '—'}</p>
+            </div>
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Published At</p>
+              <p className="text-sm font-semibold">{review.publishedAt ? fmtDateTime(review.publishedAt) : '—'}</p>
+            </div>
+          </div>
+          {review.reviewNotes && (
+            <div className="mt-3 pt-3 border-t border-emerald-500/15">
+              <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground mb-1">Verifier Notes</p>
+              <p className="text-xs text-muted-foreground italic">{review.reviewNotes}</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Release action */}
       {canRelease ? (
@@ -1145,20 +1372,43 @@ function ReportHistoryTable({
   runDetails: any[];
   releasesMap: Record<string, any[]>;
 }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const handleBuild = async (runId: string) => {
+    toast({ title: 'Building report…', description: 'Please wait.' });
+    try {
+      await intelligenceApi.buildEvidenceReport(projectId, runId);
+      queryClient.invalidateQueries({ queryKey: ['report-review', projectId, runId] });
+      queryClient.invalidateQueries({ queryKey: ['evidence-run-history-details', projectId] });
+      authedDownload(`/api/reports/${projectId}/${runId}/download`);
+    } catch (err: any) {
+      toast({ title: 'Build failed', description: safeErrorMsg(err), variant: 'destructive' });
+    }
+  };
+
+  if (runDetails.length === 0) {
+    return (
+      <div className="text-center text-muted-foreground py-8 text-sm">
+        No monitoring runs found. Trigger an MRV analysis to generate evidence packages.
+      </div>
+    );
+  }
+
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Report</TableHead>
-          <TableHead>Run</TableHead>
-          <TableHead>Version</TableHead>
-          <TableHead>Review</TableHead>
+          <TableHead>Monitoring Period</TableHead>
+          <TableHead>Cycle</TableHead>
           <TableHead>Validation</TableHead>
-          <TableHead>Created</TableHead>
+          <TableHead>Report</TableHead>
+          <TableHead>Review</TableHead>
+          <TableHead>Version</TableHead>
           <TableHead>Approved</TableHead>
           <TableHead>Published</TableHead>
           <TableHead>Released</TableHead>
-          <TableHead className="text-right">Download</TableHead>
+          <TableHead className="text-right">Action</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -1168,41 +1418,67 @@ function ReportHistoryTable({
           const runId = item.run.runId;
           const releases = releasesMap[runId] ?? [];
           const latestRel = releases.filter((r: any) => r.isLatest)[0] ?? releases[releases.length - 1] ?? null;
-          if (!rev && val?.status !== 'pass') return null;
+          const hasReport = !!rev;
+          const canBuild = val?.status === 'pass';
+          const period = fmtDate(item.run.completedAt ?? item.run.startedAt);
           return (
             <TableRow key={runId}>
-              <TableCell className="font-medium">
-                <div className="flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  <span className="text-sm">draft-report.docx</span>
-                  {latestRel?.status === 'released' && <Badge className="text-[10px] bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">Released</Badge>}
-                </div>
-              </TableCell>
+              <TableCell className="font-medium text-sm">{period}</TableCell>
               <TableCell className="font-mono text-xs">{runShortId(runId)}</TableCell>
+              <TableCell>
+                <Badge className={badgeClass(val?.status)}>{humanize(val?.status ?? 'pending')}</Badge>
+              </TableCell>
+              <TableCell>
+                {hasReport ? (
+                  <div className="flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                    <span className="text-xs">draft-report.docx</span>
+                    {latestRel?.status === 'released' && (
+                      <Badge className="text-[10px] bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">Released</Badge>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground">{canBuild ? 'Not built' : 'Validation required'}</span>
+                )}
+              </TableCell>
+              <TableCell>
+                <Badge className={badgeClass(rev?.status)}>{humanize(rev?.status ?? 'none')}</Badge>
+              </TableCell>
               <TableCell className="text-sm">{latestRel ? `v${latestRel.reportVersion}` : '—'}</TableCell>
-              <TableCell><Badge className={badgeClass(rev?.status)}>{humanize(rev?.status ?? 'none')}</Badge></TableCell>
-              <TableCell><Badge className={badgeClass(val?.status)}>{humanize(val?.status ?? 'pending')}</Badge></TableCell>
-              <TableCell className="text-xs">{fmtDate(rev?.createdAt)}</TableCell>
-              <TableCell className="text-xs">{rev?.reviewedAt && (rev?.status === 'approved' || rev?.status === 'published' || rev?.status === 'released') ? fmtDate(rev.reviewedAt) : '—'}</TableCell>
+              <TableCell className="text-xs">
+                {rev?.reviewedAt && (rev?.status === 'approved' || rev?.status === 'published') ? fmtDate(rev.reviewedAt) : '—'}
+              </TableCell>
               <TableCell className="text-xs">{fmtDate(rev?.publishedAt)}</TableCell>
               <TableCell className="text-xs">{fmtDate(latestRel?.releasedAt)}</TableCell>
               <TableCell className="text-right">
-                <Button
-                  id={`hist-download-${runId}`}
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs"
-                  onClick={() => window.open(`/api/reports/${projectId}/${runId}/download`, '_blank')}
-                >
-                  <FileDown className="w-3.5 h-3.5" />
-                </Button>
+                {hasReport ? (
+                  <Button
+                    id={`hist-download-${runId}`}
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs"
+                    onClick={() => authedDownload(`/api/reports/${projectId}/${runId}/download`)}
+                    title="Download report"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                  </Button>
+                ) : canBuild ? (
+                  <Button
+                    id={`hist-build-${runId}`}
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => handleBuild(runId)}
+                  >
+                    Build
+                  </Button>
+                ) : (
+                  <span className="text-xs text-muted-foreground/50">—</span>
+                )}
               </TableCell>
             </TableRow>
           );
-        }).filter(Boolean)}
-        {runDetails.filter((item) => item.review?.review || item.validation?.validation?.status === 'pass').length === 0 && (
-          <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8 text-sm">No report history. Run MRV analysis and complete the review workflow to build reports.</TableCell></TableRow>
-        )}
+        })}
       </TableBody>
     </Table>
   );
@@ -1243,15 +1519,15 @@ function ReportCenter({
       {/* Evidence DOCX reports */}
       <Card>
         <CardHeader>
-          <CardTitle>Evidence Draft Reports</CardTitle>
-          <CardDescription>DOCX evidence reports with validation gating and review workflow</CardDescription>
+          <CardTitle>Monitoring Reports</CardTitle>
+          <CardDescription>Generated monitoring reports — validation must pass before a report can be built and downloaded</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Report</TableHead>
-                <TableHead>Run</TableHead>
+                <TableHead>Monitoring Cycle</TableHead>
                 <TableHead>Review</TableHead>
                 <TableHead>Validation</TableHead>
                 <TableHead>Created</TableHead>
@@ -1290,9 +1566,9 @@ function ReportCenter({
                           try {
                             await intelligenceApi.buildEvidenceReport(projectId, itemRunId);
                             queryClient.invalidateQueries({ queryKey: ['report-review', projectId, itemRunId] });
-                            window.open(`/api/reports/${projectId}/${itemRunId}/download`, '_blank');
+                            authedDownload(`/api/reports/${projectId}/${itemRunId}/download`);
                           } catch (err: any) {
-                            toast({ title: 'Download failed', description: err.message, variant: 'destructive' });
+                            toast({ title: 'Download failed', description: safeErrorMsg(err, 'Could not download the report. Please try again.'), variant: 'destructive' });
                           }
                         }}
                       >
@@ -1303,7 +1579,7 @@ function ReportCenter({
                 );
               })}
               {runDetails.filter((item) => item.review?.review || item.validation?.validation?.status === 'pass').length === 0 && (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8 text-sm">No evidence reports generated yet. Validation must pass before a report can be built.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8 text-sm">No monitoring reports generated yet. Validation must pass before a report can be built. Once the monitoring pipeline completes successfully, a report will appear here for download and review.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -1316,7 +1592,7 @@ function ReportCenter({
           <Card className="lg:col-span-2 animate-in fade-in slide-in-from-left-2 duration-300">
             <CardHeader>
               <CardTitle>Report Release Control</CardTitle>
-              <CardDescription>Release and version governing for run {runShortId(runId)}</CardDescription>
+              <CardDescription>Release and version management for the selected monitoring cycle</CardDescription>
             </CardHeader>
             <CardContent>
               <ReleasePanelInline
@@ -1387,7 +1663,7 @@ function ReportCenter({
                         id={`download-legacy-${r.id}`}
                         size="sm"
                         variant="ghost"
-                        onClick={() => window.open(`/api/projects/${projectId}/reports/${r.id}/download`, '_blank')}
+                        onClick={() => authedDownload(`/api/projects/${projectId}/reports/${r.id}/download`)}
                       >
                         <FileDown className="w-3.5 h-3.5 mr-1.5" /> Download
                       </Button>
@@ -1432,6 +1708,7 @@ export default function ProjectIntelligenceOverview() {
   const [compareRunId, setCompareRunId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [failedAssets, setFailedAssets] = useState<Set<string>>(new Set());
+  const [temporalMode, setTemporalMode] = useState<string>('1yr');
 
   // ── Project ────────────────────────────────────────────────────────────────
   const { data: project, isLoading: projectLoading } = useQuery({
@@ -1445,6 +1722,7 @@ export default function ProjectIntelligenceOverview() {
       return res.json();
     },
     enabled: !!projectId,
+    throwOnError: false,
   });
 
   // ── MRV status ─────────────────────────────────────────────────────────────
@@ -1452,6 +1730,7 @@ export default function ProjectIntelligenceOverview() {
     queryKey: ['/api/mrv', projectId],
     queryFn: () => intelligenceApi.getMRVStatus(projectId),
     enabled: !!projectId,
+    throwOnError: false,
     refetchInterval: (query) => {
       const s = (query.state.data as any)?.status?.toUpperCase();
       if (s === 'COMPLETED' || s === 'FAILED' || s === 'CANCELLED') return false;
@@ -1465,6 +1744,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getSummary(projectId),
     enabled: !!projectId,
     retry: false,
+    throwOnError: false,
   });
 
   // ── Evidence runs ──────────────────────────────────────────────────────────
@@ -1473,6 +1753,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getEvidenceRuns(projectId),
     enabled: !!projectId,
     retry: false,
+    throwOnError: false,
     staleTime: 30_000,
   });
 
@@ -1492,6 +1773,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getEvidencePackage(projectId, effectiveRunId!),
     enabled: !!projectId && !!effectiveRunId,
     retry: false,
+    throwOnError: false,
     staleTime: 60_000,
   });
 
@@ -1500,6 +1782,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getEvidencePackage(projectId, prevRunId!),
     enabled: !!projectId && !!prevRunId && prevRunId !== effectiveRunId,
     retry: false,
+    throwOnError: false,
     staleTime: 60_000,
   });
 
@@ -1509,6 +1792,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getEvidenceValidation(projectId, effectiveRunId!),
     enabled: !!projectId && !!effectiveRunId,
     retry: false,
+    throwOnError: false,
     staleTime: 60_000,
   });
 
@@ -1518,6 +1802,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getReportReview(projectId, effectiveRunId!),
     enabled: !!projectId && !!effectiveRunId,
     retry: false,
+    throwOnError: false,
     staleTime: 15_000,
   });
 
@@ -1527,6 +1812,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getReleases(projectId, effectiveRunId!),
     enabled: !!projectId && !!effectiveRunId,
     retry: false,
+    throwOnError: false,
     staleTime: 15_000,
   });
 
@@ -1536,6 +1822,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getAuditHistory(projectId, effectiveRunId!),
     enabled: !!projectId && !!effectiveRunId,
     retry: false,
+    throwOnError: false,
     staleTime: 15_000,
   });
 
@@ -1557,6 +1844,7 @@ export default function ProjectIntelligenceOverview() {
     },
     enabled: !!projectId && !!evidenceRuns?.runs?.length,
     retry: false,
+    throwOnError: false,
     staleTime: 60_000,
   });
 
@@ -1574,6 +1862,7 @@ export default function ProjectIntelligenceOverview() {
     queryFn: () => intelligenceApi.getReports(projectId),
     enabled: !!projectId,
     retry: false,
+    throwOnError: false,
     staleTime: 60_000,
   });
 
@@ -1586,7 +1875,7 @@ export default function ProjectIntelligenceOverview() {
       queryClient.invalidateQueries({ queryKey: ['/api/projects', projectId] });
     },
     onError: (err: any) => {
-      toast({ title: 'Failed to start MRV', description: err.message, variant: 'destructive' });
+      toast({ title: 'Failed to start MRV', description: safeErrorMsg(err), variant: 'destructive' });
     },
   });
 
@@ -1626,17 +1915,78 @@ export default function ProjectIntelligenceOverview() {
     [observations],
   );
 
-  // KPI deltas (current vs prev)
+  // Synthetic prev package from historical yearly_metrics
+  const syntheticPrevPackage = useMemo((): EvidencePackageDetail | undefined => {
+    if (temporalMode === 'none' || temporalMode === 'prev-run') return undefined;
+    const yearly = metrics?.historical?.yearly_metrics;
+    if (!yearly?.length) return undefined;
+    const currentYear = new Date().getFullYear();
+    let targetYear = currentYear - 1;
+    if (temporalMode === '2yr') targetYear = currentYear - 2;
+    else if (temporalMode === '3yr') targetYear = currentYear - 3;
+    else if (temporalMode === 'baseline') targetYear = yearly[0].year;
+    const entry = [...yearly].sort((a: any, b: any) => b.year - a.year).find((y: any) => Number(y.year) <= targetYear);
+    if (!entry) return undefined;
+    return {
+      run: null as any,
+      manifest: null as any,
+      metrics: { vegetation: { ndvi_mean: entry.ndvi_mean ?? null } },
+      observations: undefined as any,
+    };
+  }, [metrics?.historical?.yearly_metrics, temporalMode]);
+
+  const effectivePrevPackage = temporalMode === 'prev-run' ? prevEvidencePackage : syntheticPrevPackage;
+
+  const temporalCompareLabel = useMemo(() => {
+    if (temporalMode === 'none') return null;
+    if (temporalMode === 'prev-run') {
+      const prev = evidenceRuns?.runs?.find((r) => r.runId === prevRunId);
+      return prev ? `vs ${fmtDate(prev.completedAt ?? prev.startedAt)}` : null;
+    }
+    const yearly = metrics?.historical?.yearly_metrics;
+    if (!yearly?.length) return null;
+    const currentYear = new Date().getFullYear();
+    let targetYear = currentYear - 1;
+    if (temporalMode === '2yr') targetYear = currentYear - 2;
+    else if (temporalMode === '3yr') targetYear = currentYear - 3;
+    else if (temporalMode === 'baseline') targetYear = yearly[0].year;
+    const entry = [...yearly].sort((a: any, b: any) => b.year - a.year).find((y: any) => Number(y.year) <= targetYear);
+    return entry ? `vs ${entry.year}` : null;
+  }, [temporalMode, metrics?.historical?.yearly_metrics, evidenceRuns, prevRunId]);
+
+  // KPI deltas (current vs effective comparison)
   const kpiDeltas = useMemo(
-    () => computeKpiDeltas(evidencePackage, prevEvidencePackage),
-    [evidencePackage, prevEvidencePackage],
+    () => computeKpiDeltas(evidencePackage, effectivePrevPackage),
+    [evidencePackage, effectivePrevPackage],
   );
 
   // Change summaries
   const changeSummaries = useMemo(
-    () => computeChangeSummary(evidencePackage, prevEvidencePackage),
-    [evidencePackage, prevEvidencePackage],
+    () => computeChangeSummary(evidencePackage, effectivePrevPackage),
+    [evidencePackage, effectivePrevPackage],
   );
+
+  // Eco KPI card data
+  const ecoKpis = useMemo(() => {
+    const curNdvi = metrics?.vegetation?.ndvi_mean ?? null;
+    const prevNdvi = effectivePrevPackage?.metrics?.vegetation?.ndvi_mean ?? null;
+    const ndviDeltaAbs = curNdvi != null && prevNdvi != null ? curNdvi - prevNdvi : null;
+    const ndviTrend = ndviDeltaAbs != null ? (ndviDeltaAbs > 0.005 ? 'up' : ndviDeltaAbs < -0.005 ? 'down' : 'stable') : null;
+    const ndviPct = ndviDeltaAbs != null && prevNdvi != null && prevNdvi !== 0
+      ? `${ndviDeltaAbs > 0 ? '+' : ''}${((ndviDeltaAbs / Math.abs(prevNdvi)) * 100).toFixed(1)}%`
+      : null;
+    return {
+      ecosystemHealth,
+      risk: metrics?.risk?.overall_risk_score ?? null,
+      restoration: metrics?.restoration?.suitability_score ?? null,
+      ndvi: curNdvi,
+      ndwi: metrics?.vegetation?.ndwi_mean ?? null,
+      lst: metrics?.thermal?.lst_mean ?? null,
+      confidence: validation?.score ?? null,
+      ndviTrend,
+      ndviPct,
+    };
+  }, [metrics, ecosystemHealth, validation, effectivePrevPackage]);
 
   // Section data for GIS evidence sections
   const obsBy = (cat: string) => observations.filter((o: any) => o.category === cat);
@@ -1783,6 +2133,8 @@ export default function ProjectIntelligenceOverview() {
   }, [mrvStatus, projectId, queryClient]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
+  const [exportLoading, setExportLoading] = useState(false);
+
   function handleRefresh() {
     queryClient.invalidateQueries({ queryKey: ['intelligence-summary', projectId] });
     queryClient.invalidateQueries({ queryKey: ['evidence-runs', projectId] });
@@ -1793,17 +2145,17 @@ export default function ProjectIntelligenceOverview() {
     queryClient.invalidateQueries({ queryKey: ['evidence-run-history-details', projectId] });
   }
 
-  const handleDownloadReport = async (type: string) => {
-    toast({ title: 'Generating report', description: 'Please wait…' });
+  const handleExportEvidenceDocx = async () => {
+    if (!effectiveRunId || exportLoading) return;
+    setExportLoading(true);
+    toast({ title: 'Building monitoring report…', description: 'Generating report from current evidence package.' });
     try {
-      const res = await intelligenceApi.generateReport(projectId, type);
-      if (res?.id) {
-        window.open(`/api/projects/${projectId}/reports/${res.id}/download`, '_blank');
-      } else {
-        window.open(`/api/mrv/report/${projectId}`, '_blank');
-      }
-    } catch {
-      window.open(`/api/mrv/report/${projectId}`, '_blank');
+      await intelligenceApi.buildEvidenceReport(projectId!, effectiveRunId);
+      authedDownload(`/api/reports/${projectId}/${effectiveRunId}/download`);
+    } catch (err: any) {
+      toast({ title: 'Export failed', description: safeErrorMsg(err, 'Could not build report. Please try again.'), variant: 'destructive' });
+    } finally {
+      setExportLoading(false);
     }
   };
 
@@ -1814,7 +2166,7 @@ export default function ProjectIntelligenceOverview() {
         <AlertTriangle className="w-12 h-12 text-amber-500" />
         <p className="font-semibold">Route parameter missing</p>
         <Button variant="ghost" onClick={() => setLocation(backDest)}>
-          <ArrowLeft className="w-4 h-4 mr-2" /> Back
+          <ArrowLeft className="w-4 h-4 mr-2" /> Back to Dashboard
         </Button>
       </div>
     );
@@ -1828,7 +2180,7 @@ export default function ProjectIntelligenceOverview() {
     return (
       <div className="min-h-screen flex items-center justify-center flex-col gap-4">
         <p className="text-muted-foreground">Project not found or access denied.</p>
-        <Button variant="ghost" onClick={() => setLocation(backDest)}><ArrowLeft className="w-4 h-4 mr-2" /> Back</Button>
+        <Button variant="ghost" onClick={() => setLocation(backDest)}><ArrowLeft className="w-4 h-4 mr-2" /> Back to Dashboard</Button>
       </div>
     );
   }
@@ -1843,7 +2195,7 @@ export default function ProjectIntelligenceOverview() {
         <div className="container mx-auto px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Button variant="ghost" size="sm" onClick={() => setLocation(backDest)}>
-              <ArrowLeft className="w-4 h-4 mr-2" /> Back
+              <ArrowLeft className="w-4 h-4 mr-2" /> Back to Dashboard
             </Button>
             <div className="h-4 w-px bg-muted" />
             <div>
@@ -1857,88 +2209,98 @@ export default function ProjectIntelligenceOverview() {
               : mrvIsRunning ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-400'
               : 'bg-muted text-muted-foreground'
             }`}>
-              MRV: {mrvStatus}
+              {mrvIsComplete ? 'Monitoring Complete' : mrvIsRunning ? 'Monitoring In Progress' : `Monitoring: ${humanize(mrvStatus)}`}
             </span>
             <Button size="sm" variant="ghost" onClick={handleRefresh} title="Refresh">
               <RefreshCw className="w-4 h-4" />
             </Button>
-            <Button size="sm" variant="outline" onClick={() => handleDownloadReport('monitoring')}>
-              <FileDown className="w-4 h-4 mr-2" /> Export Report
-            </Button>
+            {project?.status === 'verified' && (
+              <a
+                href={`/projects/${projectId}/transparency`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Button size="sm" variant="ghost" className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50">
+                  <ExternalLink className="w-4 h-4 mr-2" />
+                  Public Page
+                </Button>
+              </a>
+            )}
+            {effectiveRunId && (
+              <Button size="sm" variant="outline" onClick={handleExportEvidenceDocx} disabled={!effectiveRunId || exportLoading}>
+                {exportLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileDown className="w-4 h-4 mr-2" />}
+                {exportLoading ? 'Building…' : 'Export Report'}
+              </Button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="container mx-auto px-6 py-8 space-y-6">
 
-        {/* ── FEATURE 1: Run Selector ── */}
-        {evidenceRuns?.runs && evidenceRuns.runs.length > 0 && (
-          <Card className="border-primary/20 bg-primary/5 dark:bg-primary/10">
-            <CardContent className="py-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <GitCompare className="w-4 h-4 text-muted-foreground shrink-0" />
-                  <span className="text-sm font-medium text-muted-foreground">Run Selector</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Viewing:</span>
-                  <Select
-                    value={effectiveRunId ?? ''}
-                    onValueChange={(v) => {
-                      setSelectedRunId(v);
-                      queryClient.invalidateQueries({ queryKey: ['evidence-package', projectId, v] });
-                      queryClient.invalidateQueries({ queryKey: ['evidence-validation', projectId, v] });
-                    }}
-                  >
-                    <SelectTrigger id="run-selector-primary" className="h-7 w-60 text-xs border-primary/30">
-                      <SelectValue placeholder="Select run…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {evidenceRuns.runs.map((r, i) => (
-                        <SelectItem key={r.runId} value={r.runId}>
-                          <span className="font-mono">{runShortId(r.runId)}</span>
-                          <span className="text-muted-foreground ml-2">{fmtDate(r.completedAt ?? r.startedAt)}</span>
-                          {i === 0 && <span className="text-emerald-600 ml-1 text-[10px]">latest</span>}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Compare vs:</span>
-                  <Select
-                    value={compareRunId ?? 'none'}
-                    onValueChange={(v) => setCompareRunId(v === 'none' ? null : v)}
-                  >
-                    <SelectTrigger id="run-selector-compare" className="h-7 w-52 text-xs">
-                      <SelectValue placeholder="No comparison" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No comparison</SelectItem>
-                      {evidenceRuns.runs.filter((r) => r.runId !== effectiveRunId).map((r) => (
-                        <SelectItem key={r.runId} value={r.runId}>
-                          <span className="font-mono">{runShortId(r.runId)}</span>
-                          <span className="text-muted-foreground ml-2">{fmtDate(r.completedAt ?? r.startedAt)}</span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="ml-auto flex items-center gap-2">
-                  {(() => {
-                    const run = evidenceRuns.runs.find((r) => r.runId === effectiveRunId);
-                    return run ? (
-                      <>
-                        <Badge className={badgeClass(run.status)}>{humanize(run.status)}</Badge>
-                        <span className="text-xs text-muted-foreground font-mono">{fmtDateTime(run.completedAt ?? run.startedAt)}</span>
-                        {validation?.status && <Badge className={badgeClass(validation.status)}>{humanize(validation.status)}</Badge>}
-                      </>
-                    ) : null;
-                  })()}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+        {/* ── Monitoring Period & Temporal Comparison ── */}
+        {effectiveRunId && (
+          <div className="flex flex-wrap items-center gap-3 px-1">
+            {/* Period selector */}
+            <div className="flex items-center gap-2 min-w-0">
+              <Satellite className="w-4 h-4 text-muted-foreground shrink-0" />
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Monitoring Period</span>
+              {evidenceRuns?.runs && evidenceRuns.runs.length > 1 ? (
+                <Select
+                  value={effectiveRunId ?? ''}
+                  onValueChange={(v) => {
+                    setSelectedRunId(v);
+                    queryClient.invalidateQueries({ queryKey: ['evidence-package', projectId, v] });
+                    queryClient.invalidateQueries({ queryKey: ['evidence-validation', projectId, v] });
+                    queryClient.invalidateQueries({ queryKey: ['report-review', projectId, v] });
+                    queryClient.invalidateQueries({ queryKey: ['report-releases', projectId, v] });
+                    queryClient.invalidateQueries({ queryKey: ['report-audit', projectId, v] });
+                  }}
+                >
+                  <SelectTrigger id="run-selector-primary" className="h-7 w-56 text-xs border-primary/30">
+                    <SelectValue placeholder="Select period…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {evidenceRuns.runs.map((r, i) => (
+                      <SelectItem key={r.runId} value={r.runId}>
+                        {fmtDate(r.completedAt ?? r.startedAt)}
+                        {i === 0 && <span className="text-emerald-600 ml-2 text-[10px]">latest</span>}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="text-sm font-medium text-foreground">
+                  {fmtDate(evidenceRuns?.runs?.[0]?.completedAt ?? evidenceRuns?.runs?.[0]?.startedAt)}
+                </span>
+              )}
+              {validation?.status && <Badge className={`${badgeClass(validation.status)} text-[10px]`}>{humanize(validation.status)}</Badge>}
+            </div>
+
+            <div className="h-4 w-px bg-border hidden sm:block" />
+
+            {/* Temporal comparison selector */}
+            <div className="flex items-center gap-2">
+              <GitCompare className="w-4 h-4 text-muted-foreground shrink-0" />
+              <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide whitespace-nowrap">Compare</span>
+              <Select value={temporalMode} onValueChange={setTemporalMode}>
+                <SelectTrigger id="temporal-mode-selector" className="h-7 w-44 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TEMPORAL_COMPARE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {temporalCompareLabel && (
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium whitespace-nowrap">{temporalCompareLabel}</span>
+              )}
+              {temporalMode !== 'none' && !temporalCompareLabel && (
+                <span className="text-[11px] text-muted-foreground/60 italic">No historical data</span>
+              )}
+            </div>
+          </div>
         )}
 
         {/* ── MRV Control ── */}
@@ -1962,35 +2324,89 @@ export default function ProjectIntelligenceOverview() {
         {/* ── Live Progress ── */}
         {mrvIsRunning && <MRVLiveProgress projectId={projectId} />}
 
-        {/* ── FEATURE 2: KPI Delta Cards ── */}
-        {(effectiveRunId || summary) ? (
-          <div>
-            {pkgLoading ? (
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                {[0,1,2,3,4].map((i) => <CardSkeleton key={i} />)}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                {kpiDeltas.map((delta) => (
-                  <KpiDeltaCard key={delta.label} delta={delta} />
-                ))}
-              </div>
-            )}
+        {/* ── Ecological Intelligence KPIs ── */}
+        {pkgLoading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            {[0,1,2,3,4,5,6].map((i) => <CardSkeleton key={i} />)}
+          </div>
+        ) : effectiveRunId ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            <EcoKpiCard
+              label="Ecosystem Health"
+              value={ecoKpis.ecosystemHealth != null ? ecoKpis.ecosystemHealth : '—'}
+              unit="/100"
+              subtitle={ecoKpis.ecosystemHealth != null ? (ecoKpis.ecosystemHealth >= 70 ? 'Good' : ecoKpis.ecosystemHealth >= 50 ? 'Moderate' : 'At Risk') : 'No data'}
+              accentColor={ecoKpis.ecosystemHealth != null ? (ecoKpis.ecosystemHealth >= 70 ? 'bg-emerald-500' : ecoKpis.ecosystemHealth >= 50 ? 'bg-amber-400' : 'bg-red-500') : 'bg-muted'}
+              icon={Activity}
+              iconBg="bg-emerald-100 dark:bg-emerald-900/30"
+              iconColor="text-emerald-600 dark:text-emerald-400"
+            />
+            <EcoKpiCard
+              label="Ecological Risk"
+              value={ecoKpis.risk != null ? Number(ecoKpis.risk.toFixed(1)) : '—'}
+              unit="/100"
+              subtitle={ecoKpis.risk != null ? (ecoKpis.risk <= 30 ? 'Low' : ecoKpis.risk <= 60 ? 'Moderate' : 'High') : 'No data'}
+              accentColor={ecoKpis.risk != null ? (ecoKpis.risk <= 30 ? 'bg-emerald-500' : ecoKpis.risk <= 60 ? 'bg-amber-400' : 'bg-red-500') : 'bg-muted'}
+              icon={AlertTriangle}
+              iconBg="bg-red-100 dark:bg-red-900/30"
+              iconColor="text-red-600 dark:text-red-400"
+            />
+            <EcoKpiCard
+              label="Restoration Potential"
+              value={ecoKpis.restoration != null ? Number(ecoKpis.restoration.toFixed(1)) : '—'}
+              unit="/100"
+              subtitle={ecoKpis.restoration != null ? humanize(restoration?.priority_level ?? (ecoKpis.restoration >= 70 ? 'high' : ecoKpis.restoration >= 40 ? 'moderate' : 'low')) : 'No data'}
+              accentColor={ecoKpis.restoration != null ? (ecoKpis.restoration >= 70 ? 'bg-green-500' : ecoKpis.restoration >= 40 ? 'bg-amber-400' : 'bg-slate-400') : 'bg-muted'}
+              icon={CheckCircle2}
+              iconBg="bg-green-100 dark:bg-green-900/30"
+              iconColor="text-green-600 dark:text-green-400"
+            />
+            <EcoKpiCard
+              label="Vegetation Health"
+              value={ecoKpis.ndvi != null ? ecoKpis.ndvi.toFixed(3) : '—'}
+              subtitle={ecoKpis.ndvi != null ? (ecoKpis.ndvi >= 0.5 ? 'Dense canopy' : ecoKpis.ndvi >= 0.3 ? 'Moderate' : 'Sparse') : 'No data'}
+              trend={ecoKpis.ndviTrend as any}
+              trendLabel={ecoKpis.ndviPct ?? (ecoKpis.ndviTrend && temporalCompareLabel ? temporalCompareLabel : undefined)}
+              accentColor={ecoKpis.ndvi != null ? (ecoKpis.ndvi >= 0.5 ? 'bg-emerald-500' : ecoKpis.ndvi >= 0.3 ? 'bg-lime-400' : 'bg-amber-400') : 'bg-muted'}
+              icon={Leaf}
+              iconBg="bg-emerald-100 dark:bg-emerald-900/30"
+              iconColor="text-emerald-600 dark:text-emerald-400"
+            />
+            <EcoKpiCard
+              label="Water Availability"
+              value={ecoKpis.ndwi != null ? ecoKpis.ndwi.toFixed(3) : '—'}
+              subtitle={ecoKpis.ndwi != null ? (ecoKpis.ndwi > 0 ? 'Adequate moisture' : ecoKpis.ndwi > -0.2 ? 'Low moisture' : 'Dry stress') : 'No data'}
+              accentColor={ecoKpis.ndwi != null ? (ecoKpis.ndwi > 0 ? 'bg-cyan-500' : ecoKpis.ndwi > -0.2 ? 'bg-amber-400' : 'bg-red-500') : 'bg-muted'}
+              icon={Droplets}
+              iconBg="bg-cyan-100 dark:bg-cyan-900/30"
+              iconColor="text-cyan-600 dark:text-cyan-400"
+            />
+            <EcoKpiCard
+              label="Surface Temperature"
+              value={ecoKpis.lst != null ? Number(ecoKpis.lst.toFixed(1)) : '—'}
+              unit=" °C"
+              subtitle={ecoKpis.lst != null ? (ecoKpis.lst > 40 ? 'Thermal stress' : ecoKpis.lst > 30 ? 'Elevated' : 'Normal') : 'No data'}
+              accentColor={ecoKpis.lst != null ? (ecoKpis.lst > 40 ? 'bg-red-500' : ecoKpis.lst > 30 ? 'bg-orange-400' : 'bg-blue-400') : 'bg-muted'}
+              icon={Flame}
+              iconBg="bg-orange-100 dark:bg-orange-900/30"
+              iconColor="text-orange-600 dark:text-orange-400"
+            />
+            <EcoKpiCard
+              label="Monitoring Confidence"
+              value={ecoKpis.confidence != null ? ecoKpis.confidence : '—'}
+              unit="%"
+              subtitle={ecoKpis.confidence != null ? (ecoKpis.confidence >= 80 ? 'High quality' : ecoKpis.confidence >= 60 ? 'Acceptable' : 'Needs review') : 'No data'}
+              accentColor={ecoKpis.confidence != null ? (ecoKpis.confidence >= 80 ? 'bg-emerald-500' : ecoKpis.confidence >= 60 ? 'bg-amber-400' : 'bg-red-500') : 'bg-muted'}
+              icon={ShieldCheck}
+              iconBg="bg-slate-100 dark:bg-slate-800"
+              iconColor="text-slate-600 dark:text-slate-400"
+            />
           </div>
         ) : summaryLoading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm py-4">
-            <Loader2 className="w-4 h-4 animate-spin" /> Loading intelligence…
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading ecological intelligence…
           </div>
-        ) : (
-          <Card className="border-dashed">
-            <CardContent className="py-8 flex flex-col items-center justify-center text-center gap-2">
-              <Activity className="w-8 h-8 text-muted-foreground/40 mb-2" />
-              <p className="font-medium text-muted-foreground">
-                {mrvIsIdle ? 'Run MRV analysis to populate ecological intelligence.' : mrvIsRunning ? 'Analysis in progress.' : 'Evidence package unavailable.'}
-              </p>
-            </CardContent>
-          </Card>
-        )}
+        ) : null}
 
         {/* ── Main Intelligence Tabs ── */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
@@ -2000,7 +2416,7 @@ export default function ProjectIntelligenceOverview() {
                 <Activity className="w-4 h-4 mr-2" /> Overview
               </TabsTrigger>
               <TabsTrigger value="gis" id="tab-gis" className="data-[state=active]:bg-background">
-                <MapIcon className="w-4 h-4 mr-2" /> GIS &amp; Evidence
+                <MapIcon className="w-4 h-4 mr-2" /> Satellite Evidence
               </TabsTrigger>
               <TabsTrigger value="analysis" id="tab-analysis" className="data-[state=active]:bg-background">
                 <Layers className="w-4 h-4 mr-2" /> Trend Analysis
@@ -2020,102 +2436,285 @@ export default function ProjectIntelligenceOverview() {
               <TabsTrigger value="validation" id="tab-validation" className="data-[state=active]:bg-background">
                 <ShieldCheck className="w-4 h-4 mr-2" /> Validation
               </TabsTrigger>
+              <TabsTrigger value="insights" id="tab-insights" className="data-[state=active]:bg-background">
+                <Sparkles className="w-4 h-4 mr-2" /> AI Insights
+              </TabsTrigger>
+              <TabsTrigger value="review" id="tab-review" className="data-[state=active]:bg-background">
+                <MessageSquare className="w-4 h-4 mr-2" /> Review &amp; Discussion
+              </TabsTrigger>
             </TabsList>
           </div>
 
           {/* ── Overview Tab ── */}
-          <TabsContent value="overview" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <Card className="lg:col-span-2">
-                <CardHeader>
-                  <CardTitle>Project Overview</CardTitle>
-                  <CardDescription>Evidence package and project registration details</CardDescription>
-                </CardHeader>
-                <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {[
-                    ['Project Name', project.name],
-                    ['Organisation', (project as any).organizationName ?? (project as any).organization ?? (project as any).organisation ?? (project as any).userName ?? 'Registered contributor'],
-                    ['Location', project.location],
-                    ['Ecosystem Type', humanize((project as any).ecosystemType ?? '—')],
-                    ['Area (ha)', project.areaHectares ?? project.area ?? metrics?.boundary?.area_ha],
-                    ['Submission Date', fmtDate(project.submittedAt)],
-                    ['Monitoring Frequency', project.monitoringFrequency ?? '—'],
-                    ['Baseline Completion', fmtDate((project as any).baselineCompletedAt)],
-                    ['Next Monitoring Due', fmtDate((project as any).nextMonitoringDue)],
-                    ['Current Status', humanize(project.status)],
-                    ['Risk Rating', humanize(risk?.intervention_urgency ?? risk?.restoration_priority ?? '—')],
-                    ['Restoration Priority', humanize(restoration?.priority_level ?? risk?.restoration_priority ?? '—')],
-                    ['Evidence Version', metrics?.schema_version ?? '—'],
-                    ['Package Generated', fmtDate(manifest?.created_at)],
-                  ].map(([label, value]) => (
-                    <div key={label} className="rounded-lg border bg-muted/10 p-3">
-                      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
-                      <p className="font-medium mt-1">{fmt(value)}</p>
+          <TabsContent value="overview" className="space-y-6">
+            {/* Ecological Summary Banner */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* Health + key scores */}
+              <Card className="lg:col-span-2 bg-gradient-to-br from-emerald-50/50 to-cyan-50/30 dark:from-emerald-950/20 dark:to-cyan-950/10 border-emerald-200/50 dark:border-emerald-800/30">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-lg">Ecological Health Summary</CardTitle>
+                      <CardDescription>{humanize((project as any)?.ecosystemType ?? 'Ecosystem')} · {(project as any)?.location ?? '—'}</CardDescription>
                     </div>
-                  ))}
+                    <div className="text-right">
+                      <div className="text-4xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                        {ecosystemHealth ?? '—'}
+                      </div>
+                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Health Score</p>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                    {[
+                      { label: 'NDVI', value: fmt(metrics?.vegetation?.ndvi_mean), color: 'text-emerald-600 dark:text-emerald-400' },
+                      { label: 'Ecological Risk', value: metrics?.risk?.overall_risk_score != null ? `${Number(metrics.risk.overall_risk_score).toFixed(1)}/100` : '—', color: 'text-red-600 dark:text-red-400' },
+                      { label: 'Restoration Score', value: metrics?.restoration?.suitability_score != null ? `${Number(metrics.restoration.suitability_score).toFixed(1)}/100` : '—', color: 'text-green-600 dark:text-green-400' },
+                      { label: 'LST Mean', value: metrics?.thermal?.lst_mean != null ? `${Number(metrics.thermal.lst_mean).toFixed(1)} °C` : '—', color: 'text-orange-600 dark:text-orange-400' },
+                    ].map(({ label, value, color }) => (
+                      <div key={label} className="rounded-lg bg-background/70 border p-3">
+                        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+                        <p className={`text-lg font-bold tabular-nums mt-0.5 ${color}`}>{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {/* Trend indicator strip */}
+                  {trendDir && (
+                    <div className={`rounded-lg px-3 py-2 text-sm flex items-center gap-2 ${
+                      trendDir === 'improving' ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                      : trendDir === 'declining' ? 'bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300'
+                      : 'bg-muted text-muted-foreground'
+                    }`}>
+                      {trendDir === 'improving' ? <TrendingUp className="w-4 h-4 shrink-0" /> : trendDir === 'declining' ? <TrendingDown className="w-4 h-4 shrink-0" /> : <Minus className="w-4 h-4 shrink-0" />}
+                      <span className="font-medium">
+                        {trendDir === 'improving' ? 'Positive ecological trajectory — vegetation cover improving over monitored period.' :
+                         trendDir === 'declining' ? 'Declining trajectory — vegetation loss detected. Restoration intervention recommended.' :
+                         'Stable trajectory — no significant directional change detected.'}
+                        {trendStrength != null && ` (slope: ${Number(trendStrength).toFixed(4)} NDVI/yr)`}
+                      </span>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
-              <div className="space-y-4">
-                {/* Evidence State */}
+              {/* Monitoring status */}
+              <div className="space-y-3">
                 <Card>
-                  <CardHeader>
-                    <CardTitle>Evidence State</CardTitle>
-                    <CardDescription>Validation and workflow status</CardDescription>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">Monitoring Status</CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-3">
+                  <CardContent className="space-y-2">
                     {[
-                      ['Validation', <Badge key="v" className={badgeClass(validation?.status)}>{humanize(validation?.status ?? 'pending')}</Badge>],
-                      ['Score', <span key="s" className="font-semibold">{validation?.score != null ? `${validation.score}/100` : '—'}</span>],
-                      ['Risk Score', <span key="rs" className="font-semibold">{risk?.overall_risk_score != null ? `${Number(risk.overall_risk_score).toFixed(1)}/100` : '—'}</span>],
-                      ['Restoration Score', <span key="rts" className="font-semibold">{restoration?.suitability_score != null ? `${Number(restoration.suitability_score).toFixed(1)}/100` : '—'}</span>],
-                      ['Review', <Badge key="rv" className={badgeClass(reportReview?.review?.status)}>{humanize(reportReview?.review?.status ?? 'not started')}</Badge>],
-                      ['Release', <Badge key="rel" className={badgeClass(releasesHistory?.latest?.status ?? 'none')}>{humanize(releasesHistory?.latest?.status ?? 'none')}</Badge>],
-                      ['Run ID', <span key="r" className="font-mono text-[11px]">{effectiveRunId ? runShortId(effectiveRunId) : '—'}</span>],
+                      ['MRV Status', <Badge key="m" className={badgeClass(mrvStatus.toLowerCase())}>{humanize(mrvStatus)}</Badge>],
+                      ['Completed Cycles', <span key="c" className="font-semibold">{completedCycles}</span>],
+                      ['Next Due', <span key="n" className="text-sm font-medium">{fmtDate((project as any)?.nextMonitoringDue)}</span>],
+                      ['Frequency', <span key="f" className="text-sm">{humanize(project?.monitoringFrequency ?? 'monthly')}</span>],
                     ].map(([label, el]) => (
-                      <div key={String(label)} className="flex items-center justify-between">
-                        <span className="text-sm text-muted-foreground">{label}</span>
+                      <div key={String(label)} className="flex items-center justify-between py-1 border-b last:border-0">
+                        <span className="text-xs text-muted-foreground">{label}</span>
                         {el}
                       </div>
                     ))}
-                    <div className={`rounded-lg p-3 text-xs ${validation?.status === 'pass' ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-300' : 'bg-muted text-muted-foreground'}`}>
-                      {validation?.status === 'pass' ? 'Evidence package is ready for report review.' : 'Evidence package requires validation before publication.'}
-                    </div>
                   </CardContent>
                 </Card>
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">Evidence Package</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {[
+                      ['Validation', <Badge key="v" className={badgeClass(validation?.status)}>{humanize(validation?.status ?? 'pending')}</Badge>],
+                      ['Score', <span key="s" className="font-semibold">{validation?.score != null ? `${validation.score}/100` : '—'}</span>],
+                      ['Review', <Badge key="rv" className={badgeClass(reportReview?.review?.status)}>{humanize(reportReview?.review?.status ?? 'not started')}</Badge>],
+                      ['Release', <Badge key="rel" className={badgeClass(releasesHistory?.latest?.status ?? 'none')}>{humanize(releasesHistory?.latest?.status ?? 'none')}</Badge>],
+                      ['Generated', <span key="g" className="text-xs">{fmtDate(manifest?.created_at)}</span>],
+                    ].map(([label, el]) => (
+                      <div key={String(label)} className="flex items-center justify-between py-1 border-b last:border-0">
+                        <span className="text-xs text-muted-foreground">{label}</span>
+                        {el}
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
 
-                {/* FEATURE 4: Review Actions inline on overview */}
-                {effectiveRunId && (
+            {/* Latest Critical Findings */}
+            {sortedObservations.filter((o: any) => o.severity === 'critical' || o.severity === 'high').length > 0 && (
+              <Card className="border-red-200/50 dark:border-red-800/30">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-500" />
+                    Priority Ecological Findings
+                  </CardTitle>
+                  <CardDescription>Critical and high severity observations from latest evidence package</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {sortedObservations.filter((o: any) => o.severity === 'critical' || o.severity === 'high').slice(0, 4).map((obs: any) => (
+                      <div key={obs.id} className={`rounded-xl border p-3 ${obs.severity === 'critical' ? 'border-red-300 dark:border-red-800 bg-red-50/40 dark:bg-red-950/10' : 'border-orange-200 dark:border-orange-800 bg-orange-50/30 dark:bg-orange-950/10'}`}>
+                        <div className="flex items-center gap-2 mb-1.5">
+                          <Badge className={badgeClass(obs.severity)}>{humanize(obs.severity)}</Badge>
+                          <Badge className="bg-muted text-muted-foreground text-[10px]">{humanize(obs.category)}</Badge>
+                        </div>
+                        <p className="text-sm font-semibold leading-tight">{humanize(obs.finding)}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{humanize(obs.recommendation)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Risk Drivers + Restoration Summary */}
+            {(metrics?.risk || metrics?.restoration) && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Risk Drivers Breakdown */}
+                {metrics?.risk && (
                   <Card>
-                    <CardHeader>
-                      <CardTitle>Review Actions</CardTitle>
-                      <CardDescription>Report lifecycle workflow</CardDescription>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <CardTitle className="text-sm">Ecological Risk Drivers</CardTitle>
+                          <CardDescription className="text-xs">Component breakdown of overall risk score</CardDescription>
+                        </div>
+                        <div className="text-right">
+                          <p className={`text-2xl font-bold tabular-nums ${metrics.risk.overall_risk_score <= 30 ? 'text-emerald-600 dark:text-emerald-400' : metrics.risk.overall_risk_score <= 60 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
+                            {Number(metrics.risk.overall_risk_score).toFixed(0)}
+                          </p>
+                          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Risk Score</p>
+                        </div>
+                      </div>
                     </CardHeader>
-                    <CardContent>
-                      <ReviewActions
-                        projectId={projectId}
-                        runId={effectiveRunId}
-                        review={reportReview?.review ?? null}
-                        onSuccess={() => {
-                          queryClient.invalidateQueries({ queryKey: ['report-review', projectId, effectiveRunId] });
-                          queryClient.invalidateQueries({ queryKey: ['evidence-run-history-details', projectId] });
-                        }}
-                      />
+                    <CardContent className="space-y-2.5">
+                      {([
+                        { label: 'Vegetation Risk', value: metrics.risk.vegetation_risk, color: 'bg-emerald-500' },
+                        { label: 'Moisture Risk', value: metrics.risk.moisture_risk, color: 'bg-cyan-500' },
+                        { label: 'Thermal Risk', value: metrics.risk.thermal_risk, color: 'bg-orange-500' },
+                        { label: 'Hydrology Risk', value: (metrics.risk as any).hydrology_risk, color: 'bg-blue-500' },
+                        { label: 'Historical Trend Risk', value: (metrics.risk as any).trend_risk, color: 'bg-indigo-500' },
+                      ] as Array<{ label: string; value: any; color: string }>).filter(d => d.value != null).map(({ label, value, color }) => (
+                        <div key={label}>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-xs text-muted-foreground">{label}</span>
+                            <span className={`text-xs font-semibold tabular-nums ${Number(value) <= 30 ? 'text-emerald-600 dark:text-emerald-400' : Number(value) <= 60 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{Number(value).toFixed(1)}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div className={`h-full rounded-full ${color} opacity-70`} style={{ width: `${Math.min(Number(value), 100)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                      <div className="pt-2 border-t text-xs text-muted-foreground flex items-center justify-between">
+                        <span>Urgency: <span className="font-semibold">{humanize(metrics.risk.intervention_urgency ?? '—')}</span></span>
+                        <span>Confidence: <span className="font-semibold">{fmt(metrics.risk.confidence_score)}/100</span></span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Restoration Component Breakdown */}
+                {metrics?.restoration && (
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <CardTitle className="text-sm">Restoration Indicators</CardTitle>
+                          <CardDescription className="text-xs">Condition scores driving restoration suitability</CardDescription>
+                        </div>
+                        <div className="text-right">
+                          <p className={`text-2xl font-bold tabular-nums ${metrics.restoration.suitability_score >= 70 ? 'text-emerald-600 dark:text-emerald-400' : metrics.restoration.suitability_score >= 40 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
+                            {Number(metrics.restoration.suitability_score).toFixed(0)}
+                          </p>
+                          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Suitability</p>
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-2.5">
+                      {([
+                        { label: 'Vegetation Condition', value: metrics.restoration.vegetation_condition, color: 'bg-emerald-500' },
+                        { label: 'Moisture Condition', value: metrics.restoration.moisture_condition, color: 'bg-cyan-500' },
+                        { label: 'Soil Condition', value: (metrics.restoration as any).soil_condition, color: 'bg-amber-500' },
+                        { label: 'Slope Condition', value: metrics.restoration.slope_condition, color: 'bg-slate-500' },
+                      ] as Array<{ label: string; value: any; color: string }>).filter(d => d.value != null).map(({ label, value, color }) => (
+                        <div key={label}>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-xs text-muted-foreground">{label}</span>
+                            <span className={`text-xs font-semibold tabular-nums ${Number(value) >= 70 ? 'text-emerald-600 dark:text-emerald-400' : Number(value) >= 40 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{Number(value).toFixed(1)}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div className={`h-full rounded-full ${color} opacity-70`} style={{ width: `${Math.min(Number(value), 100)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                      <div className="pt-2 border-t text-xs text-muted-foreground flex items-center justify-between">
+                        <span>Priority: <span className="font-semibold">{humanize(metrics.restoration.priority_level ?? '—')}</span></span>
+                        <span>Score: <span className="font-semibold">{Number(metrics.restoration.suitability_score).toFixed(1)}/100</span></span>
+                      </div>
                     </CardContent>
                   </Card>
                 )}
               </div>
+            )}
+
+            {/* Project & Site Details */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm">Project Details</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      ['Project Name', project.name],
+                      ['Organisation', (project as any).organizationName ?? (project as any).userName ?? 'Registered contributor'],
+                      ['Location', project.location],
+                      ['Ecosystem Type', humanize((project as any).ecosystemType ?? '—')],
+                      ['Site Area (ha)', fmt(project.areaHectares ?? project.area ?? metrics?.boundary?.area_ha)],
+                      ['Submission Date', fmtDate(project.submittedAt)],
+                      ['Baseline Completion', fmtDate((project as any).baselineCompletedAt)],
+                      ['Current Status', humanize(project.status)],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-lg border bg-muted/10 p-2.5">
+                        <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+                        <p className="font-medium text-sm mt-0.5 truncate">{fmt(value)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Review Actions */}
+              {effectiveRunId && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">Report Review Workflow</CardTitle>
+                    <CardDescription>Manage report lifecycle for the current monitoring cycle</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <ReviewActions
+                      projectId={projectId}
+                      runId={effectiveRunId}
+                      review={reportReview?.review ?? null}
+                      onSuccess={() => {
+                        queryClient.invalidateQueries({ queryKey: ['report-review', projectId, effectiveRunId] });
+                        queryClient.invalidateQueries({ queryKey: ['evidence-run-history-details', projectId] });
+                      }}
+                    />
+                  </CardContent>
+                </Card>
+              )}
             </div>
           </TabsContent>
 
           {/* ── GIS & Evidence Tab ── */}
-          <TabsContent value="gis" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
+          <TabsContent value="gis" className="space-y-6">
             {effectiveRunId ? (
               <>
                 <div className="flex items-center gap-3">
                   <div className="h-px flex-1 bg-border" />
                   <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground px-2">
-                    Evidence Report — Run {runShortId(effectiveRunId)}
+                    Satellite Evidence — {fmtDate(evidenceRuns?.runs?.[0]?.completedAt ?? evidenceRuns?.runs?.[0]?.startedAt)}
                   </span>
                   <div className="h-px flex-1 bg-border" />
                 </div>
@@ -2142,30 +2741,39 @@ export default function ProjectIntelligenceOverview() {
                 })}
               </>
             ) : (
-              <div className="py-16 text-center text-muted-foreground border border-dashed rounded-xl text-sm">
-                No evidence run available for this project.
+              <div className="py-16 text-center text-muted-foreground border border-dashed rounded-xl">
+                <Satellite className="w-10 h-10 mx-auto mb-3 opacity-30" />
+                <p className="text-sm font-medium">No satellite evidence available yet</p>
+                <p className="text-xs mt-1 max-w-sm mx-auto">Trigger a monitoring analysis from the Overview tab to generate satellite imagery, vegetation maps, and ecological evidence for this project.</p>
               </div>
             )}
           </TabsContent>
 
           {/* ── Trend Analysis Tab ── */}
-          <TabsContent value="analysis" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
+          <TabsContent value="analysis" className="space-y-6">
+            {/* NDVI Trend */}
             <Card>
               <CardHeader>
-                <CardTitle>Annual NDVI Trend</CardTitle>
-                <CardDescription>Historical workflow trajectory and monitoring comparison</CardDescription>
+                <CardTitle>Vegetation Trend — Annual NDVI</CardTitle>
+                <CardDescription>Historical NDVI trajectory from Sentinel-2 annual composites{temporalCompareLabel ? ` · ${temporalCompareLabel}` : ''}</CardDescription>
               </CardHeader>
               <CardContent>
                 {historical?.yearly_metrics?.length ? (
-                  <div className="h-[320px]">
+                  <div className="h-[280px]">
                     <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={historical.yearly_metrics}>
+                      <AreaChart data={historical.yearly_metrics}>
+                        <defs>
+                          <linearGradient id="ndviGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#059669" stopOpacity={0.3} />
+                            <stop offset="95%" stopColor="#059669" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
                         <CartesianGrid strokeDasharray="3 3" />
                         <XAxis dataKey="year" tick={{ fontSize: 11 }} />
                         <YAxis domain={['auto', 'auto']} tick={{ fontSize: 11 }} />
-                        <Tooltip />
-                        <Line type="monotone" dataKey="ndvi_mean" stroke="#059669" strokeWidth={3} dot activeDot={{ r: 5 }} />
-                      </LineChart>
+                        <Tooltip formatter={(v: any) => [Number(v).toFixed(4), 'NDVI']} />
+                        <Area type="monotone" dataKey="ndvi_mean" stroke="#059669" strokeWidth={2.5} fill="url(#ndviGrad)" dot activeDot={{ r: 5 }} />
+                      </AreaChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
@@ -2174,20 +2782,81 @@ export default function ProjectIntelligenceOverview() {
               </CardContent>
             </Card>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {[
-                ['Trend Direction', humanize(historical?.trend_direction ?? summary?.ecosystemTrajectory)],
-                ['Trend Strength', fmt(historical?.trend_strength)],
-                ['Ecosystem Health', ecosystemHealth ?? '—'],
-                ['Monitoring Cycles', completedCycles],
-              ].map(([label, value]) => (
-                <Card key={label}>
-                  <CardHeader className="pb-2"><CardDescription>{label}</CardDescription><CardTitle className="text-xl">{fmt(value)}</CardTitle></CardHeader>
-                </Card>
-              ))}
-            </div>
+            {/* KPI summary row */}
+            {(() => {
+              const yearly = historical?.yearly_metrics ?? [];
+              const firstNdvi = yearly.length ? yearly[0]?.ndvi_mean : null;
+              const lastNdvi = yearly.length ? yearly[yearly.length - 1]?.ndvi_mean : null;
+              const recoveryPct = firstNdvi != null && lastNdvi != null && firstNdvi > 0
+                ? ((lastNdvi - firstNdvi) / Math.abs(firstNdvi)) * 100 : null;
+              const annualRate = historical?.trend_strength != null && yearly.length > 1
+                ? Number(historical.trend_strength).toFixed(4) : null;
+              return (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {[
+                    {
+                      label: 'Trend Direction',
+                      value: humanize(historical?.trend_direction ?? summary?.ecosystemTrajectory ?? '—'),
+                      color: historical?.trend_direction === 'improving' ? 'text-emerald-600 dark:text-emerald-400' : historical?.trend_direction === 'declining' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400',
+                    },
+                    {
+                      label: 'Annual Rate (NDVI/yr)',
+                      value: annualRate != null ? annualRate : '—',
+                      color: historical?.trend_direction === 'improving' ? 'text-emerald-600 dark:text-emerald-400' : historical?.trend_direction === 'declining' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground',
+                    },
+                    {
+                      label: 'Vegetation Recovery',
+                      value: recoveryPct != null ? `${recoveryPct > 0 ? '+' : ''}${recoveryPct.toFixed(1)}%` : '—',
+                      color: recoveryPct != null ? (recoveryPct > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400') : 'text-muted-foreground',
+                    },
+                    {
+                      label: 'Ecosystem Health',
+                      value: ecosystemHealth != null ? `${ecosystemHealth}/100` : '—',
+                      color: ecosystemHealth != null ? (ecosystemHealth >= 70 ? 'text-emerald-600 dark:text-emerald-400' : ecosystemHealth >= 50 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400') : 'text-muted-foreground',
+                    },
+                  ].map(({ label, value, color }) => (
+                    <Card key={label}>
+                      <CardHeader className="pb-2">
+                        <CardDescription>{label}</CardDescription>
+                        <CardTitle className={`text-xl tabular-nums ${color}`}>{fmt(value)}</CardTitle>
+                      </CardHeader>
+                    </Card>
+                  ))}
+                </div>
+              );
+            })()}
 
-            {/* Temperature trend — shown only when LST data available */}
+            {/* Vegetation cover trend (LULC) */}
+            {(metrics?.lulc?.vegetation_pct != null || metrics?.lulc?.water_pct != null) && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Land Cover Composition</CardTitle>
+                  <CardDescription>Current surface cover distribution from Google Dynamic World v1</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    {[
+                      { label: 'Vegetation', value: metrics?.lulc?.vegetation_pct, color: 'bg-emerald-500', textColor: 'text-emerald-700 dark:text-emerald-400' },
+                      { label: 'Water', value: metrics?.lulc?.water_pct, color: 'bg-cyan-500', textColor: 'text-cyan-700 dark:text-cyan-400' },
+                      { label: 'Barren', value: metrics?.lulc?.barren_pct, color: 'bg-amber-500', textColor: 'text-amber-700 dark:text-amber-400' },
+                      { label: 'Built-up', value: metrics?.lulc?.builtup_pct, color: 'bg-slate-500', textColor: 'text-slate-700 dark:text-slate-400' },
+                    ].filter(({ value }) => value != null).map(({ label, value, color, textColor }) => (
+                      <div key={label} className="rounded-xl border p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-muted-foreground">{label}</span>
+                          <span className={`text-base font-bold tabular-nums ${textColor}`}>{Number(value).toFixed(1)}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                          <div className={`h-full ${color} rounded-full`} style={{ width: `${Math.min(Number(value), 100)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Thermal profile */}
             {metrics?.thermal?.lst_mean != null && (
               <Card>
                 <CardHeader>
@@ -2198,9 +2867,9 @@ export default function ProjectIntelligenceOverview() {
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
                     {[
                       { label: 'LST Mean (°C)', value: fmt(metrics.thermal.lst_mean) },
-                      { label: 'LST Min (°C)',  value: fmt(metrics.thermal.lst_min) },
-                      { label: 'LST Max (°C)',  value: fmt(metrics.thermal.lst_max) },
-                      { label: 'Std Dev',       value: fmt(metrics.thermal.lst_std) },
+                      { label: 'LST Min (°C)', value: fmt(metrics.thermal.lst_min) },
+                      { label: 'LST Max (°C)', value: fmt(metrics.thermal.lst_max) },
+                      { label: 'Std Dev', value: fmt(metrics.thermal.lst_std) },
                     ].map(({ label, value }) => (
                       <div key={label} className="rounded-lg border bg-muted/10 p-3">
                         <p className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">{label}</p>
@@ -2211,7 +2880,7 @@ export default function ProjectIntelligenceOverview() {
                   {(() => {
                     const lstSeries = historical?.yearly_metrics?.filter((y: any) => y.lst_mean != null);
                     return lstSeries?.length ? (
-                      <div className="h-[240px]">
+                      <div className="h-[220px]">
                         <ResponsiveContainer width="100%" height="100%">
                           <LineChart data={lstSeries}>
                             <CartesianGrid strokeDasharray="3 3" />
@@ -2225,7 +2894,7 @@ export default function ProjectIntelligenceOverview() {
                     ) : null;
                   })()}
                   {sortedObservations.filter((o: any) => o.category === 'thermal').length > 0 && (
-                    <div className="mt-4 space-y-2">
+                    <div className="mt-4 space-y-2 border-t pt-3">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Thermal Findings</p>
                       {sortedObservations.filter((o: any) => o.category === 'thermal').slice(0, 2).map((o: any) => (
                         <div key={o.id} className="rounded-lg border p-3">
@@ -2240,6 +2909,142 @@ export default function ProjectIntelligenceOverview() {
               </Card>
             )}
 
+            {/* Multi-Index Vegetation Comparison */}
+            {(metrics?.vegetation?.evi_mean != null || metrics?.vegetation?.savi_mean != null || metrics?.vegetation?.nbr_mean != null) && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Vegetation Index Profile</CardTitle>
+                  <CardDescription>Multi-index spectral indicators from Sentinel-2 — current monitoring period</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    {([
+                      { label: 'NDVI', value: metrics?.vegetation?.ndvi_mean, desc: 'Vegetation density', color: 'text-emerald-600 dark:text-emerald-400', barColor: 'bg-emerald-500', domain: [-1, 1] },
+                      { label: 'EVI', value: metrics?.vegetation?.evi_mean, desc: 'Enhanced vegetation', color: 'text-green-600 dark:text-green-400', barColor: 'bg-green-500', domain: [-1, 1] },
+                      { label: 'SAVI', value: metrics?.vegetation?.savi_mean, desc: 'Soil-adjusted veg', color: 'text-lime-600 dark:text-lime-400', barColor: 'bg-lime-500', domain: [-1, 1] },
+                      { label: 'NDWI', value: metrics?.vegetation?.ndwi_mean, desc: 'Water content', color: 'text-cyan-600 dark:text-cyan-400', barColor: 'bg-cyan-500', domain: [-1, 1] },
+                      { label: 'NDMI', value: metrics?.vegetation?.ndmi_mean, desc: 'Moisture index', color: 'text-sky-600 dark:text-sky-400', barColor: 'bg-sky-500', domain: [-1, 1] },
+                      { label: 'NBR', value: metrics?.vegetation?.nbr_mean, desc: 'Burn ratio', color: 'text-orange-600 dark:text-orange-400', barColor: 'bg-orange-400', domain: [-1, 1] },
+                      { label: 'BSI', value: metrics?.vegetation?.bsi_mean, desc: 'Bare soil index', color: 'text-amber-600 dark:text-amber-400', barColor: 'bg-amber-400', domain: [-1, 1] },
+                    ] as Array<{ label: string; value: any; desc: string; color: string; barColor: string; domain: [number, number] }>)
+                      .filter(d => d.value != null)
+                      .map(({ label, value, desc, color, barColor, domain }) => {
+                        const pct = Math.max(0, Math.min(100, ((Number(value) - domain[0]) / (domain[1] - domain[0])) * 100));
+                        return (
+                          <div key={label} className="rounded-xl border p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-medium text-muted-foreground">{label}</span>
+                              <span className={`text-base font-bold tabular-nums ${color}`}>{Number(value).toFixed(3)}</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                              <div className={`h-full ${barColor} rounded-full`} style={{ width: `${pct}%` }} />
+                            </div>
+                            <p className="text-[10px] text-muted-foreground">{desc}</p>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Risk Profile */}
+            {metrics?.risk && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Ecological Risk Profile</CardTitle>
+                  <CardDescription>Component risk scores — overall: {Number(metrics.risk.overall_risk_score).toFixed(1)}/100 · urgency: {humanize(metrics.risk.intervention_urgency ?? '—')}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
+                    {([
+                      { label: 'Vegetation Risk', value: metrics.risk.vegetation_risk, good: false },
+                      { label: 'Moisture Risk', value: metrics.risk.moisture_risk, good: false },
+                      { label: 'Thermal Risk', value: metrics.risk.thermal_risk, good: false },
+                      { label: 'Hydrology Risk', value: (metrics.risk as any).hydrology_risk, good: false },
+                      { label: 'Trend Risk', value: (metrics.risk as any).trend_risk, good: false },
+                      { label: 'Confidence', value: metrics.risk.confidence_score, good: true },
+                    ] as Array<{ label: string; value: any; good: boolean }>)
+                      .filter(d => d.value != null)
+                      .map(({ label, value, good }) => {
+                        const n = Number(value);
+                        const isRisk = !good;
+                        const colorClass = isRisk
+                          ? (n <= 30 ? 'text-emerald-600 dark:text-emerald-400' : n <= 60 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400')
+                          : (n >= 70 ? 'text-emerald-600 dark:text-emerald-400' : n >= 40 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400');
+                        const barColor = isRisk
+                          ? (n <= 30 ? 'bg-emerald-500' : n <= 60 ? 'bg-amber-400' : 'bg-red-500')
+                          : (n >= 70 ? 'bg-emerald-500' : n >= 40 ? 'bg-amber-400' : 'bg-red-500');
+                        return (
+                          <div key={label} className="rounded-xl border p-3 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] text-muted-foreground">{label}</span>
+                              <span className={`text-sm font-bold tabular-nums ${colorClass}`}>{n.toFixed(1)}</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                              <div className={`h-full ${barColor} rounded-full`} style={{ width: `${Math.min(n, 100)}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                  <div className="rounded-lg border p-3 grid grid-cols-3 gap-2 text-center text-xs">
+                    <div>
+                      <p className="text-muted-foreground">Restoration Priority</p>
+                      <p className="font-semibold mt-0.5">{humanize(metrics.risk.restoration_priority ?? '—')}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Monitoring Priority</p>
+                      <p className="font-semibold mt-0.5">{humanize(metrics.risk.monitoring_priority ?? '—')}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Intervention</p>
+                      <p className="font-semibold mt-0.5">{humanize(metrics.risk.intervention_urgency ?? '—')}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Restoration Suitability Detail */}
+            {metrics?.restoration && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Restoration Suitability Breakdown</CardTitle>
+                  <CardDescription>Score: {Number(metrics.restoration.suitability_score).toFixed(1)}/100 · Priority: {humanize(metrics.restoration.priority_level ?? '—')}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    {([
+                      { label: 'Vegetation Condition', value: metrics.restoration.vegetation_condition, icon: '🌿' },
+                      { label: 'Moisture Condition', value: metrics.restoration.moisture_condition, icon: '💧' },
+                      { label: 'Soil Condition', value: (metrics.restoration as any).soil_condition, icon: '🌱' },
+                      { label: 'Slope Condition', value: metrics.restoration.slope_condition, icon: '⛰️' },
+                    ] as Array<{ label: string; value: any; icon: string }>)
+                      .filter(d => d.value != null)
+                      .map(({ label, value, icon }) => {
+                        const n = Number(value);
+                        const colorClass = n >= 70 ? 'text-emerald-600 dark:text-emerald-400' : n >= 40 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400';
+                        const barColor = n >= 70 ? 'bg-emerald-500' : n >= 40 ? 'bg-amber-400' : 'bg-red-500';
+                        return (
+                          <div key={label} className="rounded-xl border p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs text-muted-foreground">{label}</span>
+                              <span className={`text-lg font-bold tabular-nums ${colorClass}`}>{n.toFixed(1)}</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-muted overflow-hidden">
+                              <div className={`h-full ${barColor} rounded-full`} style={{ width: `${Math.min(n, 100)}%` }} />
+                            </div>
+                            <p className="text-[10px] text-muted-foreground">{icon} out of 100</p>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Historical Observations */}
             <Card>
               <CardHeader>
                 <CardTitle>Historical Observations</CardTitle>
@@ -2260,28 +3065,37 @@ export default function ProjectIntelligenceOverview() {
             </Card>
           </TabsContent>
 
-          {/* ── FEATURE 6: Change Detection Tab ── */}
-          <TabsContent value="changes" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Change Detection</CardTitle>
-                <CardDescription>
-                  {prevRunId && prevRunId !== effectiveRunId
-                    ? `Comparing run ${effectiveRunId ? runShortId(effectiveRunId) : '—'} vs ${runShortId(prevRunId)}`
-                    : 'Select a comparison run in the run selector above to enable change detection.'}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ChangeDetectionPanel items={prevRunId && prevRunId !== effectiveRunId ? changeSummaries : []} />
+          {/* ── Change Detection Tab ── */}
+          <TabsContent value="changes" className="space-y-6">
+            {/* Temporal comparison header */}
+            <Card className="border-primary/20 bg-primary/5 dark:bg-primary/10">
+              <CardContent className="py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <GitCompare className="w-4 h-4 text-muted-foreground" />
+                  <span className="text-sm font-semibold">
+                    {temporalCompareLabel
+                      ? `Ecological Change: Current ${temporalCompareLabel}`
+                      : temporalMode === 'none'
+                      ? 'No comparison period selected — use the Compare selector above'
+                      : 'No historical data available for the selected comparison period'}
+                  </span>
+                  {temporalMode !== 'none' && !temporalCompareLabel && (
+                    <span className="text-xs text-muted-foreground">Run MRV analysis to generate historical yearly metrics.</span>
+                  )}
+                </div>
               </CardContent>
             </Card>
 
-            {/* FEATURE 2: Full KPI delta comparison table */}
-            {prevRunId && prevRunId !== effectiveRunId && (
+            {/* Before / After KPI comparison — always shown when a run is selected */}
+            {effectiveRunId && (
               <Card>
                 <CardHeader>
-                  <CardTitle>KPI Delta Comparison</CardTitle>
-                  <CardDescription>Metric-by-metric change between selected runs</CardDescription>
+                  <CardTitle>Before / After Comparison</CardTitle>
+                  <CardDescription>
+                    {temporalCompareLabel
+                      ? `Current monitoring period ${temporalCompareLabel} · Indicators with reference data show absolute and percentage change`
+                      : 'Current period values shown. Select a comparison period above to enable before/after deltas.'}
+                  </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <Table>
@@ -2289,40 +3103,137 @@ export default function ProjectIntelligenceOverview() {
                       <TableRow>
                         <TableHead>Indicator</TableHead>
                         <TableHead className="text-right">Current</TableHead>
-                        <TableHead className="text-right">Previous</TableHead>
-                        <TableHead className="text-right">Delta</TableHead>
-                        <TableHead className="text-right">Change %</TableHead>
-                        <TableHead>Sentiment</TableHead>
+                        <TableHead className="text-right">Reference {temporalCompareLabel ?? '—'}</TableHead>
+                        <TableHead className="text-right">Δ Change</TableHead>
+                        <TableHead className="text-right">% Change</TableHead>
+                        <TableHead>Direction</TableHead>
+                        <TableHead>Assessment</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {kpiDeltas.map((d) => (
-                        <TableRow key={d.label}>
-                          <TableCell className="font-medium">{d.label}</TableCell>
-                          <TableCell className="text-right tabular-nums">{d.current != null ? `${d.current.toFixed(2)}${d.unit}` : '—'}</TableCell>
-                          <TableCell className="text-right tabular-nums text-muted-foreground">{d.previous != null ? `${d.previous.toFixed(2)}${d.unit}` : '—'}</TableCell>
-                          <TableCell className={`text-right tabular-nums font-medium ${d.sentiment === 'positive' ? 'text-emerald-600' : d.sentiment === 'negative' ? 'text-red-500' : ''}`}>
-                            {d.delta != null ? `${d.delta > 0 ? '+' : ''}${d.delta.toFixed(2)}${d.unit}` : '—'}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums text-muted-foreground">
-                            {d.deltaPct != null ? `${d.deltaPct > 0 ? '+' : ''}${d.deltaPct.toFixed(1)}%` : '—'}
-                          </TableCell>
-                          <TableCell>
-                            <Badge className={badgeClass(d.sentiment === 'positive' ? 'pass' : d.sentiment === 'negative' ? 'fail' : 'warning')}>
-                              {humanize(d.sentiment)}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {kpiDeltas.map((d) => {
+                        const hasRef = d.previous != null;
+                        const hasDelta = d.delta != null;
+                        return (
+                          <TableRow key={d.label}>
+                            <TableCell className="font-medium">{d.label}</TableCell>
+                            <TableCell className="text-right tabular-nums font-semibold">
+                              {d.current != null ? `${d.current.toFixed(3)}${d.unit}` : '—'}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums text-muted-foreground">
+                              {hasRef ? `${d.previous!.toFixed(3)}${d.unit}` : (
+                                <span className="text-xs italic text-muted-foreground/60">
+                                  {temporalMode === 'none' ? 'No period' : 'Not in history'}
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className={`text-right tabular-nums font-semibold ${hasDelta ? (d.sentiment === 'positive' ? 'text-emerald-600 dark:text-emerald-400' : d.sentiment === 'negative' ? 'text-red-500 dark:text-red-400' : 'text-muted-foreground') : 'text-muted-foreground/50'}`}>
+                              {hasDelta ? `${d.delta! > 0 ? '+' : ''}${d.delta!.toFixed(3)}${d.unit}` : '—'}
+                            </TableCell>
+                            <TableCell className={`text-right tabular-nums text-sm ${hasDelta ? (d.sentiment === 'positive' ? 'text-emerald-600 dark:text-emerald-400' : d.sentiment === 'negative' ? 'text-red-500 dark:text-red-400' : 'text-muted-foreground') : 'text-muted-foreground/50'}`}>
+                              {d.deltaPct != null ? `${d.deltaPct > 0 ? '+' : ''}${d.deltaPct.toFixed(1)}%` : '—'}
+                            </TableCell>
+                            <TableCell>
+                              {d.direction === 'up' && <TrendingUp className="w-4 h-4 text-emerald-500" />}
+                              {d.direction === 'down' && <TrendingDown className="w-4 h-4 text-red-500" />}
+                              {d.direction === 'stable' && <Minus className="w-4 h-4 text-amber-500" />}
+                              {d.direction === 'none' && <span className="text-xs text-muted-foreground/40">—</span>}
+                            </TableCell>
+                            <TableCell>
+                              {hasDelta ? (
+                                <Badge className={badgeClass(d.sentiment === 'positive' ? 'pass' : d.sentiment === 'negative' ? 'fail' : 'warning')}>
+                                  {d.sentiment === 'positive' ? 'Improving' : d.sentiment === 'negative' ? 'Declining' : 'Stable'}
+                                </Badge>
+                              ) : (
+                                <span className="text-[11px] text-muted-foreground/50 italic">No reference</span>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
+                  {kpiDeltas.every(d => d.delta == null) && temporalMode !== 'none' && (
+                    <p className="text-xs text-muted-foreground mt-3 pt-3 border-t">
+                      Reference values are derived from historical yearly metrics. Only NDVI is available in the historical record. Risk, Temperature, Vegetation Cover, and Restoration reference values require a second full monitoring cycle.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             )}
+
+            {/* Change detection summary grid */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Ecological Change Summary</CardTitle>
+                <CardDescription>
+                  {temporalCompareLabel
+                    ? `Multi-indicator change assessment — current ${temporalCompareLabel}`
+                    : 'Select a temporal comparison period to enable change detection.'}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ChangeDetectionPanel items={changeSummaries} />
+              </CardContent>
+            </Card>
+
+            {/* NDVI delta chart — always shown when historical data exists */}
+            {historical?.yearly_metrics?.length ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>NDVI Trajectory & Annual Change</CardTitle>
+                  <CardDescription>Year-on-year vegetation index from Sentinel-2 annual composites{temporalCompareLabel ? ` · comparison ${temporalCompareLabel}` : ''}</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="h-[260px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={historical.yearly_metrics}>
+                        <defs>
+                          <linearGradient id="deltaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#059669" stopOpacity={0.3} />
+                            <stop offset="95%" stopColor="#059669" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="year" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
+                        <Tooltip formatter={(v: any, name: string) => [Number(v).toFixed(4), name === 'ndvi_mean' ? 'NDVI Mean' : 'Annual Δ']} />
+                        <Legend formatter={(v) => v === 'ndvi_mean' ? 'NDVI Mean' : 'Annual Δ'} />
+                        <Area type="monotone" dataKey="ndvi_mean" name="ndvi_mean" stroke="#059669" strokeWidth={2.5} fill="url(#deltaGrad)" dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                        {historical.yearly_metrics.some((y: any) => y.delta != null) && (
+                          <Line type="monotone" dataKey="delta" name="delta" stroke="#6366f1" strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                        )}
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t text-center">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Trend Direction</p>
+                      <p className={`font-bold text-sm mt-0.5 ${trendDir === 'improving' ? 'text-emerald-600' : trendDir === 'declining' ? 'text-red-600' : 'text-amber-600'}`}>{humanize(trendDir ?? 'Unknown')}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Slope (NDVI/yr)</p>
+                      <p className="font-bold text-sm mt-0.5">{trendStrength != null ? Number(trendStrength).toFixed(4) : '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Years Monitored</p>
+                      <p className="font-bold text-sm mt-0.5">{historical.yearly_metrics.length}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : effectiveRunId ? (
+              <Card>
+                <CardContent className="py-10 text-center text-muted-foreground text-sm">
+                  <Activity className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                  Historical yearly metrics not available for this run. Trigger a new MRV analysis to generate multi-year NDVI trajectory data.
+                </CardContent>
+              </Card>
+            ) : null}
           </TabsContent>
 
           {/* ── FEATURE 7: History Tab ── */}
-          <TabsContent value="timeline" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
+          <TabsContent value="timeline" className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* MRV Run History table */}
               <Card className="lg:col-span-2">
@@ -2334,11 +3245,11 @@ export default function ProjectIntelligenceOverview() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Run ID</TableHead>
+                        <TableHead>Cycle</TableHead>
                         <TableHead>Date</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Validation</TableHead>
-                        <TableHead>Assets</TableHead>
+                        <TableHead>Evidence Files</TableHead>
                         <TableHead>Report</TableHead>
                         <TableHead>Review State</TableHead>
                         <TableHead>Action</TableHead>
@@ -2372,7 +3283,7 @@ export default function ProjectIntelligenceOverview() {
                           </TableCell>
                         </TableRow>
                       )) : (
-                        <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8 text-sm">No MRV evidence runs found.</TableCell></TableRow>
+                        <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8 text-sm">No monitoring cycles found. Trigger a monitoring analysis to generate evidence packages.</TableCell></TableRow>
                       )}
                     </TableBody>
                   </Table>
@@ -2393,7 +3304,7 @@ export default function ProjectIntelligenceOverview() {
           </TabsContent>
 
           {/* ── FEATURE 8: Report Center ── */}
-          <TabsContent value="reports" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
+          <TabsContent value="reports" className="space-y-6">
             <ReportCenter
               projectId={projectId}
               runId={effectiveRunId ?? null}
@@ -2413,7 +3324,7 @@ export default function ProjectIntelligenceOverview() {
           </TabsContent>
 
           {/* ── FEATURE 3: Observation Workbench ── */}
-          <TabsContent value="observations" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
+          <TabsContent value="observations" className="space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle>Observation Workbench</CardTitle>
@@ -2426,11 +3337,11 @@ export default function ProjectIntelligenceOverview() {
           </TabsContent>
 
           {/* ── FEATURE 5: Validation / Evidence Health ── */}
-          <TabsContent value="validation" className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
+          <TabsContent value="validation" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Evidence Health Panel</CardTitle>
-                <CardDescription>Package quality, completeness, and validation diagnostics</CardDescription>
+                <CardTitle>Evidence Package Summary</CardTitle>
+                <CardDescription>Monitoring confidence, package completeness, and quality diagnostics</CardDescription>
               </CardHeader>
               <CardContent>
                 <EvidenceHealthPanel validation={validation} manifest={manifest} runId={effectiveRunId} />
@@ -2441,14 +3352,14 @@ export default function ProjectIntelligenceOverview() {
             <Card>
               <CardHeader>
                 <CardTitle>Evidence Completeness Detail</CardTitle>
-                <CardDescription>Validation warnings, errors, missing files, and generated artifacts</CardDescription>
+                <CardDescription>Review alerts, issues, missing files, and confirmed evidence files</CardDescription>
               </CardHeader>
               <CardContent className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {[
-                  { title: 'Warnings', values: validation?.warnings ?? [], icon: <AlertTriangle className="w-4 h-4 text-amber-500" /> },
-                  { title: 'Errors', values: validation?.errors ?? [], icon: <XCircle className="w-4 h-4 text-red-500" /> },
-                  { title: 'Missing Assets', values: validation?.missing_assets ?? [], icon: <ZapOff className="w-4 h-4 text-red-400" /> },
-                  { title: 'Generated Assets', values: validation?.generated_assets ?? [], icon: <CheckCircle2 className="w-4 h-4 text-emerald-500" /> },
+                  { title: 'Alerts', values: validation?.warnings ?? [], icon: <AlertTriangle className="w-4 h-4 text-amber-500" /> },
+                  { title: 'Issues', values: validation?.errors ?? [], icon: <XCircle className="w-4 h-4 text-red-500" /> },
+                  { title: 'Missing Files', values: validation?.missing_assets ?? [], icon: <ZapOff className="w-4 h-4 text-red-400" /> },
+                  { title: 'Confirmed Evidence Files', values: validation?.generated_assets ?? [], icon: <CheckCircle2 className="w-4 h-4 text-emerald-500" /> },
                 ].map(({ title, values, icon }) => (
                   <div key={title} className="rounded-lg border p-4">
                     <p className="font-semibold mb-3 flex items-center gap-2">{icon}{title} <span className="text-muted-foreground font-normal text-sm">({values.length})</span></p>
@@ -2463,6 +3374,33 @@ export default function ProjectIntelligenceOverview() {
                 ))}
               </CardContent>
             </Card>
+          </TabsContent>
+
+          {/* ── AI-1: Grounded Ecological Insights ── */}
+          <TabsContent value="insights" className="space-y-6">
+            <AiInsightsPanel projectId={projectId} runId={effectiveRunId} />
+          </TabsContent>
+
+          {/* ── OPS-2: Review & Discussion ── */}
+          <TabsContent value="review" className="space-y-6">
+            <div>
+              <h2 className="text-lg font-semibold">Review & Discussion</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Use this space to communicate with the verifier team, respond to clarification requests, and track the review progress for this project.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              <div className="xl:col-span-2">
+                <Card>
+                  <CardContent className="pt-6">
+                    <ReviewDiscussion projectId={projectId} deepLink={`/operations/project/${projectId}`} />
+                  </CardContent>
+                </Card>
+              </div>
+              <div className="xl:col-span-1">
+                <ReviewTimeline projectId={projectId} />
+              </div>
+            </div>
           </TabsContent>
         </Tabs>
       </div>

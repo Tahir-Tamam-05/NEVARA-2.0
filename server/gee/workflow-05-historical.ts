@@ -1,5 +1,6 @@
 import ee from "@google/earthengine";
 import { geeInitialized } from "../geeService";
+import { toEePolygonCoords } from "./polygon-util";
 
 export interface YearlyNdvi {
   year: number;
@@ -100,7 +101,7 @@ export async function runHistoricalWorkflow(
   if (!geeInitialized) return mockResult(startYear, endYear, "not_initialized");
 
   try {
-    const region = ee.Geometry.Polygon(polygon).simplify(100);
+    const region = ee.Geometry.Polygon(toEePolygonCoords(polygon)).simplify(100);
     const yearly: YearlyNdvi[] = [];
     let prev: number | null = null;
 

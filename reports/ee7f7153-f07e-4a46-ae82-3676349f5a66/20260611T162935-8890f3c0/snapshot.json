@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.0",
+  "run_id": "20260611T162935-8890f3c0",
+  "project_id": "ee7f7153-f07e-4a46-ae82-3676349f5a66",
+  "generated_at": "2026-06-12T06:04:37.510Z",
+  "kpis": {
+    "ecosystem_health_index": 42.9,
+    "ndvi_mean": 0.19124708895032105,
+    "overall_risk_score": 57.66,
+    "suitability_score": 30.08,
+    "trend_direction": "stable",
+    "trend_strength": 0.0004,
+    "validation_score": 97,
+    "validation_status": "warning"
+  },
+  "metrics_summary": {
+    "vegetation": {
+      "ndvi_mean": 0.19124708895032105,
+      "evi_mean": 0.09647454838579883,
+      "savi_mean": 0.10529803585826811,
+      "ndwi_mean": -0.33205693545972687,
+      "ndmi_mean": -0.19268716422243695,
+      "nbr_mean": -0.10708037220678698,
+      "bsi_mean": 0.23416390641215548
+    },
+    "risk": {
+      "overall_risk_score": 57.66,
+      "vegetation_risk": 76.4,
+      "moisture_risk": 94.15,
+      "thermal_risk": 50,
+      "hydrology_risk": 12.25,
+      "trend_risk": 45,
+      "intervention_urgency": "elevated",
+      "restoration_priority": "moderate",
+      "monitoring_priority": "increased"
+    },
+    "restoration": {
+      "suitability_score": 30.08,
+      "priority_level": "low",
+      "vegetation_condition": 34.37,
+      "moisture_condition": 12.74,
+      "soil_condition": 29.46,
+      "slope_condition": 50
+    },
+    "thermal": {
+      "lst_mean": null,
+      "lst_min": 48.58,
+      "lst_max": 52.52
+    },
+    "hydrology": {
+      "mean_elevation": null,
+      "mean_slope": null,
+      "runoff_risk": "low",
+      "hydro_stress_score": 12.25,
+      "water_retention_score": 87.75
+    },
+    "lulc": {
+      "vegetation_pct": 100,
+      "water_pct": 0,
+      "barren_pct": 0,
+      "builtup_pct": 0
+    }
+  },
+  "observations_summary": {
+    "total": 9,
+    "critical": 0,
+    "high": 3,
+    "moderate": 3,
+    "low": 3
+  },
+  "validation": {
+    "status": "warning",
+    "score": 97,
+    "validated_at": "2026-06-12T06:04:37.480Z",
+    "generated_assets": [
+      "boundary-overview.png",
+      "evidence-manifest.json",
+      "historical-trend.png",
+      "hydrology.png",
+      "insights.json",
+      "lst.png",
+      "lulc.png",
+      "metrics.json",
+      "ndvi.png",
+      "ndwi.png",
+      "observations.json",
+      "restoration.png",
+      "risk.png",
+      "true-color.png"
+    ],
+    "missing_assets": [],
+    "warnings": [
+      "insights.json exists on disk but is not listed in manifest assets"
+    ],
+    "errors": []
+  },
+  "review_state": null,
+  "asset_inventory": [
+    "boundary-overview.png",
+    "historical-trend.png",
+    "hydrology.png",
+    "lst.png",
+    "lulc.png",
+    "ndvi.png",
+    "ndwi.png",
+    "restoration.png",
+    "risk.png",
+    "true-color.png"
+  ]
+}
